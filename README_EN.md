@@ -20,8 +20,9 @@ irm https://raw.githubusercontent.com/Hxc-6621/ai-media-prep/main/install.ps1 | 
 
 ## Demo
 
-<!-- TODO: Replace with recorded demo video / GIF once uploaded -->
-> 📹 Demo video coming soon (grab latest recording → one-click compress → drag directly to AI).
+> One-click **Grab Latest Recording** → 10fps compress (`6.26 MB → 171 KB` in 0.9s) → drag the output straight to your desktop or AI chat:
+
+![ai-media-prep demo](./assets/demo.gif)
 
 ---
 

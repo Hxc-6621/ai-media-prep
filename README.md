@@ -22,8 +22,9 @@ irm https://raw.githubusercontent.com/Hxc-6621/ai-media-prep/main/install.ps1 | 
 
 ## 效果演示
 
-<!-- TODO: 录制演示视频后，将 MP4/GIF 直接拖入 GitHub 编辑器或提交到仓库，替换下方提示即可 -->
-> 📹 演示视频录制中，即将上传（展示：抓最新录屏 → 一键浓缩 → 直接拖给 AI）。
+> 一键「抓最新录屏」 → 10fps 浓缩（`6.26 MB → 171 KB`，0.9s 完成） → 成品直接拖出到桌面 / 聊天框：
+
+![AI 验收工具箱演示](./assets/demo.gif)
 
 ---
 
