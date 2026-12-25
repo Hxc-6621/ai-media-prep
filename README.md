@@ -6,6 +6,8 @@
 
 零安装包、纯本地运行、不上传任何数据到第三方服务器。
 
+> **作者说**：「使用起来挺丝滑，界面有『抓最新录屏』，处理完还能直接一键拖挪到你想要的地方。」
+
 > **一键下载使用**：前往 [Releases 最新版本](https://github.com/Hxc-6621/ai-media-prep/releases/latest) 下载 `ai-media-prep-*.zip`，解压后双击 `AI验收工具箱.vbs` 即可启动。
 
 ---

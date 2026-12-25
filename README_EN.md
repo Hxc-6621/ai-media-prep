@@ -6,6 +6,8 @@ A lightweight **local Windows media preprocessing toolbox** built with PowerShel
 
 Zero installation, 100% local execution, no cloud uploads.
 
+> **Author's note**: "Super smooth to use — one click to grab your latest screen recording right from the UI, and once it's done you can drag the result straight wherever you want."
+
 > **Quick Download**: Grab the ready-to-use `ai-media-prep-*.zip` from [Latest Releases](https://github.com/Hxc-6621/ai-media-prep/releases/latest), unzip, and double-click `AI验收工具箱.vbs`.
 
 ---
