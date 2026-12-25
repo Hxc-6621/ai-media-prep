@@ -1,0 +1,25 @@
+# Working directories for local media and outputs
+01_放入素材/
+02_输出结果/
+03_已处理归档/
+_tmp_clip/
+
+# Common media & temporary files
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.log
+*.tmp
+
+# OS & editor junk
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/

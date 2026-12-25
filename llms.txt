@@ -1,0 +1,76 @@
+# ai-media-prep
+
+> Local Windows media preprocessing toolbox (PowerShell + FFmpeg) that converts raw screen recordings, UI screenshots, audio/video files, and source code folders into compact, timestamped, multimodal-AI-ready artifacts with review prompts.
+
+## Purpose & Scope
+- **What it does**: Prepares local media and code for multimodal LLM/VLM inspection (UI/UX review, animation frame inspection, A/B visual diff, codebase context bundling, speech extraction).
+- **What it does NOT do**: Does not call external LLM APIs, does not upload files, does not run on macOS/Linux natively (Windows PowerShell + WPF/Windows Fonts).
+- **Platform**: Windows 10 / 11, PowerShell 5.1 or PowerShell 7 (`pwsh`).
+- **External Dependency**: `ffmpeg` in `PATH` (install via `winget install Gyan.FFmpeg`). Mode 4 (code bundler) requires no FFmpeg.
+
+## Repository File Map
+- `app.ps1` — Primary WPF Desktop GUI ("Terminal UI"). Supports drag-and-drop queue, `Ctrl+V` clipboard image paste, latest screen recording detection, scene lock, drag-out results, and `Esc` abort.
+- `AI验收工具箱.vbs` — Silent Windows launcher for `app.ps1` (`powershell.exe -STA -WindowStyle Hidden -ExecutionPolicy Bypass`).
+- `core.ps1` — Interactive CLI menu edition with feature parity for modes 1–5 (UTF-8 with BOM, no WPF dependency).
+- `启动工具箱.cmd` — Console launcher for `core.ps1` (prefers `pwsh`, falls back to `powershell`).
+- `README.md` — Human-readable documentation (Default: Simplified Chinese).
+- `README_EN.md` — Human-readable documentation (English).
+- `LICENSE` — MIT License.
+
+## Runtime Directories (Auto-Created, Git-Ignored)
+- `01_放入素材/` — Default input folder when GUI queue is empty (or in CLI mode).
+- `02_输出结果/` — All generated outputs and `验收提示词.txt`.
+- `03_已处理归档/` — Processed source videos moved from `01_放入素材/` after Mode 1 succeeds.
+- `_tmp_clip/` — Temporary PNG storage for clipboard-pasted screenshots in GUI mode (cleaned on window close).
+
+## Capabilities & Command Contract
+
+### Mode 1: UI Screen Recording Compression
+- **Syntax**: `1 [fps] [raw|full|mic] [-- custom note]`
+- **Inputs**: `.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`
+- **Outputs**: `02_输出结果/<name>_forAI_<fps>fps.mp4` (or `_mic.mp4`) + clipboard review prompt + `02_输出结果/验收提示词.txt`
+- **Behavior**:
+  - Default: `5fps`, scale max width `1920`, burn original timestamp (`%{pts:hms}`) at top-left, remove static frames (`mpdecimate=hi=64*6:lo=64*3:frac=0.02`), mute audio (`-an`).
+  - `raw` / `full`: Disables static frame removal.
+  - `mic`: Keeps audio (`aac`, mono, 16kHz, 48kbps) and disables static frame removal to preserve A/V sync.
+
+### Mode 2: Animation Precision Slice
+- **Syntax**: `2 <start> <end> [-- custom note]` (e.g. `2 12 20` or `2 00:01:05 00:01:20`)
+- **Inputs**: First queued/found video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`)
+- **Outputs**: `02_输出结果/<name>_精审切片.mp4` + clipboard animation-review prompt
+- **Behavior**: Preserves original FPS, caps width to `1920`, burns timestamp + frame index (`%{pts:hms} (F%{n})`), encodes H.264 CRF 20 + AAC.
+
+### Mode 3: Multi-Image A/B Horizontal Stitch
+- **Syntax**: `3 [-- custom note]`
+- **Inputs**: >= 2 images (`.png`, `.jpg`, `.jpeg`, `.webp`)
+- **Outputs**: `02_输出结果/AB对比_<HHmmss>.jpg` + clipboard comparison prompt
+- **Behavior**: Scales each image to height `1080` (`setsar=1`), stamps filename at top-left, horizontally stacks via `hstack`.
+
+### Mode 4: Project Code Bundler
+- **Syntax**: `4 [-- custom note]`
+- **Inputs**: Code files or folders (`.html`, `.css`, `.js`, `.ts`, `.jsx`, `.tsx`, `.py`, `.json`, `.md`, `.ps1`, `.bat`, `.cmd`, `.vue`, `.svelte`)
+- **Outputs**: `02_输出结果/代码打包_<HHmmss>.md` + clipboard copy
+- **Behavior**: Preserves relative paths, skips `node_modules`, `.git`, `dist`, `build`, `.next`, `venv`, `__pycache__`, lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lockb`), `*.min.js/css`, and files > 512 KB.
+
+### Mode 5: Fast Audio Extraction
+- **Syntax**: `5`
+- **Inputs**: `.mp4`, `.mov`, `.mkv`, `.webm`, `.wav`, `.m4a`, `.flac`
+- **Outputs**: `02_输出结果/<name>_音频.mp3`
+- **Behavior**: Strips video (`-vn`), outputs mono 16kHz 64kbps MP3.
+
+## Reusable FFmpeg Recipes for Autonomous Agents
+Agents running in headless/CLI environments (without clicking the WPF UI) can invoke the exact underlying FFmpeg pipelines directly:
+
+```bash
+# 1. Compress UI recording (5fps + decimate static frames + original timestamp)
+ffmpeg -y -i "<input.mp4>" -vf "fps=5,scale='min(1920\,iw)':-2:flags=lanczos,drawtext=text='%{pts\:hms}':x=16:y=16:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.7,mpdecimate=hi=64*6:lo=64*3:frac=0.02,setpts=N/(5*TB)" -an -r 5 -c:v libx264 -preset veryfast -tune stillimage -crf 26 -pix_fmt yuv420p "<output_forAI_5fps.mp4>"
+
+# 2. High-FPS precision slice with frame numbers
+ffmpeg -y -ss 12 -to 20 -i "<input.mp4>" -vf "scale='min(1920\,iw)':-2,drawtext=text='%{pts\:hms} (F%{n})':x=16:y=16:fontsize=28:fontcolor=yellow:box=1:boxcolor=black@0.7" -c:v libx264 -preset fast -crf 20 -c:a aac "<output_slice.mp4>"
+
+# 3. Side-by-side A/B image stitch (2 images)
+ffmpeg -y -i "<a.png>" -i "<b.png>" -filter_complex "[0:v]scale=-2:1080,setsar=1,drawtext=text='a':x=20:y=20:fontsize=36:fontcolor=white:box=1:boxcolor=black@0.7[v0];[1:v]scale=-2:1080,setsar=1,drawtext=text='b':x=20:y=20:fontsize=36:fontcolor=white:box=1:boxcolor=black@0.7[v1];[v0][v1]hstack=inputs=2" "<ab_compare.jpg>"
+
+# 5. Lightweight speech extraction
+ffmpeg -y -i "<input.mp4>" -vn -ac 1 -ar 16000 -b:a 64k "<output.mp3>"
+```
