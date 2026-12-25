@@ -8,7 +8,22 @@
 
 > **作者说**：「使用起来挺丝滑，界面有『抓最新录屏』，处理完还能直接一键拖挪到你想要的地方。」
 
-> **一键下载使用**：前往 [Releases 最新版本](https://github.com/Hxc-6621/ai-media-prep/releases/latest) 下载 `ai-media-prep-*.zip`，解压后双击 `AI验收工具箱.vbs` 即可启动。
+### 一键安装（推荐，自动建桌面快捷方式 & 不弹安全警告）
+
+在 PowerShell 终端粘贴回车即可：
+
+```powershell
+irm https://raw.githubusercontent.com/Hxc-6621/ai-media-prep/main/install.ps1 | iex
+```
+
+> 或手动前往 [Releases 最新版本](https://github.com/Hxc-6621/ai-media-prep/releases/latest) 下载 `ai-media-prep-*.zip`（附 `SHA256SUMS.txt` 校验），解压后直接双击 `AI验收工具箱.exe` 启动。
+
+---
+
+## 效果演示
+
+<!-- TODO: 录制演示视频后，将 MP4/GIF 直接拖入 GitHub 编辑器或提交到仓库，替换下方提示即可 -->
+> 📹 演示视频录制中，即将上传（展示：抓最新录屏 → 一键浓缩 → 直接拖给 AI）。
 
 ---
 
@@ -28,12 +43,12 @@
 
 仓库提供**同一套核心能力**的两种界面，按习惯直接双击运行：
 
-- **桌面端 GUI 版（推荐）**：双击 `AI验收工具箱.vbs`（对应 `app.ps1`）
+- **桌面端 GUI 版（推荐）**：双击 `AI验收工具箱.exe`（Release 包内置，源码见 [`launcher/Launcher.cs`](./launcher/Launcher.cs)，调用 `app.ps1`；也保留 `AI验收工具箱.vbs` 兼容）
   - 暗色终端风格 WPF 窗口，支持**拖入文件/文件夹（带高亮反馈）**、**`Ctrl+V` 直接粘贴截图**、**一键抓取系统最新录屏**、**点卡片锁定场景**、**底部「执行 ↵ / 急停 Esc」双态按钮 + 动态参数提示**、**实时耗时显示**、**成品直接拖出给 AI & 一键重拷提示词**、**缺 FFmpeg 时顶栏一键安装且免重启生效**。
 - **纯命令行 CLI 版**：双击 `启动工具箱.cmd`（对应 `core.ps1`）
   - 极简终端菜单，无 WPF 图形依赖，把素材放进 `01_放入素材` 后输入编号回车即可，支持与 GUI 版相同的帧率/`raw`/`mic` 及 `-- 吐槽` 参数。
 
-> **如果双击 `.vbs` 被 Windows 安全提示拦截**：这是系统对下载脚本的常规拦截。右键文件 → 属性 → 勾选「解除锁定」，或直接在项目根目录的 PowerShell 终端运行：
+> **如果手动下载的 Zip 触发 Windows 安全提示**：推荐使用上方一行 PowerShell 命令安装；或右键下载的 `.zip` → 属性 → 勾选「解除锁定」后再解压，也可直接在项目根目录运行：
 > ```powershell
 > powershell -STA -NoProfile -ExecutionPolicy Bypass -File .\app.ps1
 > ```

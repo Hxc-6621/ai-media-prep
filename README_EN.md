@@ -8,7 +8,20 @@ Zero installation, 100% local execution, no cloud uploads.
 
 > **Author's note**: "Super smooth to use — one click to grab your latest screen recording right from the UI, and once it's done you can drag the result straight wherever you want."
 
-> **Quick Download**: Grab the ready-to-use `ai-media-prep-*.zip` from [Latest Releases](https://github.com/Hxc-6621/ai-media-prep/releases/latest), unzip, and double-click `AI验收工具箱.vbs`.
+### One-Line Install (Recommended — Desktop Shortcut, No MOTW Prompt)
+
+```powershell
+irm https://raw.githubusercontent.com/Hxc-6621/ai-media-prep/main/install.ps1 | iex
+```
+
+> Or download `ai-media-prep-*.zip` (with `SHA256SUMS.txt`) from [Latest Releases](https://github.com/Hxc-6621/ai-media-prep/releases/latest), unzip, and double-click `AI验收工具箱.exe`.
+
+---
+
+## Demo
+
+<!-- TODO: Replace with recorded demo video / GIF once uploaded -->
+> 📹 Demo video coming soon (grab latest recording → one-click compress → drag directly to AI).
 
 ---
 
@@ -26,12 +39,12 @@ Zero installation, 100% local execution, no cloud uploads.
 
 ## Two Interfaces Included
 
-- **Desktop GUI (Recommended)**: Double-click `AI验收工具箱.vbs` (runs `app.ps1`)
+- **Desktop GUI (Recommended)**: Double-click `AI验收工具箱.exe` (included in Release zips; open-source C# launcher in [`launcher/Launcher.cs`](./launcher/Launcher.cs) running `app.ps1`; `AI验收工具箱.vbs` kept for legacy fallback)
   - Dark terminal-styled WPF app with drag-and-drop highlight, `Ctrl+V` clipboard screenshot paste, one-click latest screen recording grab, scene lock, Run/Abort button with dynamic input hints, live elapsed timer, drag-out result bar with one-click prompt copy, and one-click FFmpeg install (auto-refreshes `PATH` without restart).
 - **CLI Menu**: Double-click `启动工具箱.cmd` (runs `core.ps1`)
   - Minimal console interface without WPF dependency. Supports the same FPS / `raw` / `mic` / `-- note` syntax.
 
-> **If Windows SmartScreen / Defender blocks `.vbs`**: Right-click the file → Properties → check **Unblock**, or launch directly from PowerShell:
+> **If Windows flags a browser-downloaded zip**: Use the one-line PowerShell installer above, or right-click the `.zip` → Properties → check **Unblock** before extracting, or launch directly from PowerShell:
 > ```powershell
 > powershell -STA -NoProfile -ExecutionPolicy Bypass -File .\app.ps1
 > ```

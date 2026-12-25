@@ -16,6 +16,7 @@ _tmp_clip/
 *.flac
 *.log
 *.tmp
+*.exe
 
 # OS & editor junk
 Thumbs.db
