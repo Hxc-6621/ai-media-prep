@@ -24,6 +24,41 @@ function Get-DrawtextFontPrefix([string]$fontPath) {
     return ""
 }
 
+function Test-TimestampArg([string]$val) {
+    return ($val -match '^(\d+(\.\d+)?|\d{1,2}:\d{2}(:\d{2})?(\.\d+)?)$')
+}
+
+function Get-UniqueOutPath([string]$dir, [string]$stem, [string]$ext) {
+    $candidate = Join-Path $dir "$stem$ext"
+    $idx = 2
+    while (Test-Path -LiteralPath $candidate) {
+        $candidate = Join-Path $dir "${stem}_${idx}${ext}"
+        $idx++
+    }
+    return $candidate
+}
+
+function Set-ClipboardSafe([string]$text) {
+    try {
+        Set-Clipboard -Value $text
+        return $true
+    } catch {
+        Write-Host "[剪贴板警告] 剪贴板暂时被占用，请直接从输出目录查看结果。" -ForegroundColor Yellow
+        return $false
+    }
+}
+
+function Get-CodeFence([string]$content) {
+    $len = 3
+    if ($content) {
+        $matches = [regex]::Matches($content, '`{3,}')
+        foreach ($m in $matches) {
+            if ($m.Length -ge $len) { $len = $m.Length + 1 }
+        }
+    }
+    return ('`' * $len)
+}
+
 function Split-Note([string]$raw) {
     $text = if ($null -eq $raw) { "" } else { $raw.Trim() }
     if ($text -match '^(.*?)\s+--\s+(.+)$') {
@@ -70,14 +105,15 @@ while ($true) {
 
             $fps = 5; $useDec = $true; $useMic = $false
             if ($parts.Count -ge 2 -and ($parts[1] -match '^\d+$')) { $fps = [int]$parts[1] }
+            if ($fps -lt 1 -or $fps -gt 120) { Write-Host "`n[参数错误] 帧率需在 1~120 之间（如：1 5 或 1 10）。" -ForegroundColor Red; Pause; continue }
             if ($parts -contains "raw" -or $parts -contains "full") { $useDec = $false }
             if ($parts -contains "mic") { $useMic = $true; $useDec = $false }
 
             $fontPrefix = Get-DrawtextFontPrefix "C:\Windows\Fonts\arial.ttf"
             $okCount = 0
             foreach ($v in $videos) {
-                $suffix = if ($useMic) { "_forAI_${fps}fps_mic.mp4" } else { "_forAI_${fps}fps.mp4" }
-                $outMp4 = Join-Path $OutDir "$($v.BaseName)$suffix"
+                $stem = if ($useMic) { "$($v.BaseName)_forAI_${fps}fps_mic" } else { "$($v.BaseName)_forAI_${fps}fps" }
+                $outMp4 = Get-UniqueOutPath $OutDir $stem ".mp4"
                 $vf = "fps=$fps,scale='min(1920\,iw)':-2:flags=lanczos,drawtext=${fontPrefix}text='%{pts\:hms}':x=16:y=16:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.7"
                 if ($useDec) { $vf += ",mpdecimate=hi=64*6:lo=64*3:frac=0.02,setpts=N/($fps*TB)" }
                 Write-Host "`n[正在浓缩] $($v.Name) (${fps}fps) ..." -ForegroundColor Green
@@ -96,7 +132,7 @@ while ($true) {
                 $prompt = "这是一段网页 UI 与交互验收录屏（${fps}fps 浓缩，左上角为原片时间戳，${voiceDesc}）。`n请完整观看并按「原片时间戳 ｜ 问题模块 ｜ 具体问题与修改建议」输出表格，不要客套。`n重点排查：1. 窄屏/缩放布局挤压或裁切；2. 弹窗/悬浮标遮挡；3. 鼠标轨迹、点击反馈与视觉错位。"
                 if ($note) { $prompt += "`n重点关注/吐槽：`n- $note" }
                 Set-Content -Path (Join-Path $OutDir "验收提示词.txt") -Value $prompt -Encoding UTF8
-                Set-Clipboard -Value $prompt
+                Set-ClipboardSafe $prompt | Out-Null
                 Write-Host "`n[完成] 已导出 $okCount 个浓缩视频，提示词已复制到剪贴板！" -ForegroundColor Cyan
                 Start-Process $OutDir
             }
@@ -118,14 +154,19 @@ while ($true) {
                 if ([string]::IsNullOrWhiteSpace($start)) { $start = "00:00:00" }
                 if ([string]::IsNullOrWhiteSpace($end))   { $end   = "00:00:15" }
             }
-            $outSlice = Join-Path $OutDir "$($v.BaseName)_精审切片.mp4"
+            if (-not (Test-TimestampArg $start) -or -not (Test-TimestampArg $end)) {
+                Write-Host "`n[参数错误] 起止时间格式无效（示例：12 20 或 00:01:05 00:01:20）。" -ForegroundColor Red
+                Pause; continue
+            }
+            $safeRange = ("{0}-{1}" -f $start, $end).Replace(":", ".")
+            $outSlice = Get-UniqueOutPath $OutDir "$($v.BaseName)_精审切片_$safeRange" ".mp4"
             $fontPrefix = Get-DrawtextFontPrefix "C:\Windows\Fonts\arial.ttf"
             $vf = "scale='min(1920\,iw)':-2,drawtext=${fontPrefix}text='%{pts\:hms} (F%{n})':x=16:y=16:fontsize=28:fontcolor=yellow:box=1:boxcolor=black@0.7"
             & ffmpeg -y -hide_banner -v warning -stats -ss $start -to $end -i $v.FullName -vf $vf -c:v libx264 -preset fast -crf 20 -c:a aac $outSlice
             if ($LASTEXITCODE -eq 0) {
                 $prompt = "这是原帧率局部精审切片（左上角为时间戳与帧号）。请重点检查动效丝滑度、缓动曲线是否生硬、有无掉帧闪烁或转场穿帮，直接报具体时间和修改建议。"
                 if ($note) { $prompt += "`n重点关注/吐槽：`n- $note" }
-                Set-Clipboard -Value $prompt
+                Set-ClipboardSafe $prompt | Out-Null
                 Write-Host "`n[完成] 切片已导出，提示词已复制！" -ForegroundColor Cyan
                 Start-Process $OutDir
             }
@@ -148,12 +189,12 @@ while ($true) {
             }
             $filterComplex = ($filters -join ";") + ";${stackLabels}hstack=inputs=$($imgs.Count)"
             $stamp = Get-Date -Format "HHmmss"
-            $outImg = Join-Path $OutDir "AB对比_$stamp.jpg"
+            $outImg = Get-UniqueOutPath $OutDir "AB对比_$stamp" ".jpg"
             & ffmpeg -y -hide_banner -v warning @inputs -filter_complex $filterComplex $outImg
             if ($LASTEXITCODE -eq 0) {
                 $prompt = "这是一张多版本 A/B 对比拼图（每张图左上角为文件名）。请直接对比它们在排版、视觉层级、细节修复上的差异，指出哪个更好以及残留问题。"
                 if ($note) { $prompt += "`n重点对比/吐槽：`n- $note" }
-                Set-Clipboard -Value $prompt
+                Set-ClipboardSafe $prompt | Out-Null
                 Write-Host "`n[完成] 对比图已导出，提示词已复制！" -ForegroundColor Cyan
                 Start-Process $OutDir
             }
@@ -162,12 +203,14 @@ while ($true) {
 
         "4" {
             $allowExt = @(".html",".css",".js",".ts",".jsx",".tsx",".py",".json",".md",".ps1",".bat",".cmd",".vue",".svelte")
-            $ignoreDir = "\\(node_modules|\.git|dist|build|\.next|venv|__pycache__)\\"
+            $ignoreDir = "(^|\\)(node_modules|\.git|dist|build|\.next|venv|__pycache__)\\"
             $ignoreFiles = @("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb")
             $maxBytes = 512KB
-            $files = @(Get-ChildItem -LiteralPath $InDir -Recurse -File | Where-Object {
+            $inRootLen = $InDir.TrimEnd('\').Length
+            $files = @(Get-ChildItem -LiteralPath $InDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+                $relPath = $_.FullName.Substring($inRootLen + 1)
                 ($allowExt -contains $_.Extension.ToLower()) -and
-                ($_.FullName -notmatch $ignoreDir) -and
+                ($relPath -notmatch $ignoreDir) -and
                 ($ignoreFiles -notcontains $_.Name.ToLower()) -and
                 ($_.Name -notmatch '\.min\.(js|css)$')
             })
@@ -180,39 +223,48 @@ while ($true) {
             }
             $packed = 0
             $skipped = 0
+            $readErrors = 0
             foreach ($f in $files) {
                 if ($f.Length -gt $maxBytes) { $skipped++; continue }
-                $rel = $f.FullName.Substring($InDir.TrimEnd('\').Length + 1).Replace('\', '/')
+                $rel = $f.FullName.Substring($inRootLen + 1).Replace('\', '/')
                 $ext = $f.Extension.TrimStart(".")
-                $content = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8
+                try {
+                    $content = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 -ErrorAction Stop
+                } catch {
+                    $readErrors++
+                    Write-Host "[跳过] 无法读取 $rel：$($_.Exception.Message)" -ForegroundColor Yellow
+                    continue
+                }
                 if ($null -eq $content) { $content = "" }
+                $fence = Get-CodeFence $content
                 [void]$sb.AppendLine("### 文件: $rel")
-                [void]$sb.AppendLine("``````$ext")
+                [void]$sb.AppendLine("$fence$ext")
                 [void]$sb.AppendLine($content)
-                [void]$sb.AppendLine("``````")
+                [void]$sb.AppendLine($fence)
                 [void]$sb.AppendLine("")
                 $packed++
             }
-            if ($packed -eq 0) { Write-Host "`n[提示] 所有代码文件均超过 512KB，未打包。" -ForegroundColor Yellow; Pause; continue }
+            if ($packed -eq 0) { Write-Host "`n[提示] 所有代码文件均超过 512KB 或读取失败，未打包。" -ForegroundColor Yellow; Pause; continue }
 
             $stamp = Get-Date -Format "HHmmss"
-            $outMd = Join-Path $OutDir "代码打包_$stamp.md"
+            $outMd = Get-UniqueOutPath $OutDir "代码打包_$stamp" ".md"
             $finalText = $sb.ToString()
             Set-Content -Path $outMd -Value $finalText -Encoding UTF8
-            Set-Clipboard -Value $finalText
+            Set-ClipboardSafe $finalText | Out-Null
             $skipMsg = if ($skipped -gt 0) { "（已跳过 $skipped 个 >512KB 大文件）" } else { "" }
-            Write-Host "`n[完成] 共打包 $packed 个文件$skipMsg，已保存为 .md 并复制到剪贴板！" -ForegroundColor Cyan
+            $errMsg  = if ($readErrors -gt 0) { "（$readErrors 个读取失败）" } else { "" }
+            Write-Host "`n[完成] 共打包 $packed 个文件$skipMsg$errMsg，已保存为 .md 并复制到剪贴板！" -ForegroundColor Cyan
             Start-Process $OutDir
             Pause
         }
 
         "5" {
             if (-not (Test-FFmpegReady)) { Pause; continue }
-            $medias = Get-MediaFiles @(".mp4", ".mov", ".mkv", ".webm", ".wav", ".m4a", ".flac")
+            $medias = Get-MediaFiles @(".mp4", ".mov", ".mkv", ".webm", ".wav", ".m4a", ".flac", ".mp3")
             if ($medias.Count -eq 0) { Write-Host "`n[提示] 01_放入素材 里没有音视频文件。" -ForegroundColor Yellow; Pause; continue }
             $okCount = 0
             foreach ($m in $medias) {
-                $outMp3 = Join-Path $OutDir "$($m.BaseName)_音频.mp3"
+                $outMp3 = Get-UniqueOutPath $OutDir "$($m.BaseName)_音频" ".mp3"
                 Write-Host "`n[正在抽音] $($m.Name) ..." -ForegroundColor Green
                 & ffmpeg -y -hide_banner -v warning -stats -i $m.FullName -vn -ac 1 -ar 16000 -b:a 64k $outMp3
                 if ($LASTEXITCODE -eq 0) { $okCount++ }

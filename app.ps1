@@ -199,6 +199,7 @@ $script:JobQueue      = New-Object System.Collections.Queue
 $script:History       = New-Object System.Collections.Generic.List[string]
 $script:HistIdx       = -1
 $script:CurrentProc   = $null
+$script:ErrReadTask   = $null
 $script:CurrentJob    = $null
 $script:OnAllDone     = $null
 $script:IsBusy        = $false
@@ -207,6 +208,8 @@ $script:LockedScene   = $null
 $script:PendingVid    = $null
 $script:PendingNote   = ""
 $script:BatchOutFiles = New-Object System.Collections.Generic.List[string]
+$script:SucceededSrcs = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
+$script:FailedCount   = 0
 $script:ReadyOutFiles = @()
 $script:HadSuccess    = $false
 $script:ClipSeq       = 0
@@ -220,6 +223,46 @@ function Out-Line([string]$msg) {
 function Format-Size([long]$bytes) {
     if ($bytes -ge 1MB) { return "{0:N2} MB" -f ($bytes / 1MB) }
     return "{0:N0} KB" -f ($bytes / 1KB)
+}
+
+function Set-ClipboardSafe([string]$text, [string]$okMsg = "") {
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        try {
+            [Windows.Clipboard]::SetText($text)
+            if ($okMsg) { Out-Line $okMsg }
+            return $true
+        } catch {
+            if ($attempt -eq 1) { Start-Sleep -Milliseconds 80 }
+            else { Out-Line "[剪贴板警告] 剪贴板暂时被其他程序占用，请手动打开输出目录查看内容。" }
+        }
+    }
+    return $false
+}
+
+function Test-TimestampArg([string]$val) {
+    return ($val -match '^(\d+(\.\d+)?|\d{1,2}:\d{2}(:\d{2})?(\.\d+)?)$')
+}
+
+function Get-UniqueOutPath([string]$dir, [string]$stem, [string]$ext, [System.Collections.Generic.HashSet[string]]$reserved) {
+    $candidate = Join-Path $dir "$stem$ext"
+    $idx = 2
+    while ((Test-Path -LiteralPath $candidate) -or ($reserved -and $reserved.Contains($candidate.ToLowerInvariant()))) {
+        $candidate = Join-Path $dir "${stem}_${idx}${ext}"
+        $idx++
+    }
+    if ($reserved) { [void]$reserved.Add($candidate.ToLowerInvariant()) }
+    return $candidate
+}
+
+function Get-CodeFence([string]$content) {
+    $len = 3
+    if ($content) {
+        $matches = [regex]::Matches($content, '`{3,}')
+        foreach ($m in $matches) {
+            if ($m.Length -ge $len) { $len = $m.Length + 1 }
+        }
+    }
+    return ('`' * $len)
 }
 
 function Test-FFmpegReady {
@@ -315,17 +358,31 @@ function Remove-SelectedQueueItem {
     }
 }
 
-function Clear-QueueAuto {
-    if ($script:Queue.Count -gt 0) {
+function Clear-QueueAfterBatch([bool]$clearAll) {
+    if ($script:Queue.Count -eq 0) { return }
+    if ($clearAll) {
         $script:Queue.Clear()
         $LstFiles.Items.Clear()
         Update-QueueTitle
         Out-Line "[队列] 已自动清空，防止下次误重跑"
+        return
+    }
+    $removed = 0
+    for ($i = $script:Queue.Count - 1; $i -ge 0; $i--) {
+        if ($script:SucceededSrcs.Contains($script:Queue[$i])) {
+            $script:Queue.RemoveAt($i)
+            $LstFiles.Items.RemoveAt($i)
+            $removed++
+        }
+    }
+    if ($removed -gt 0) {
+        Update-QueueTitle
+        Out-Line "[队列] 已移除 $removed 个成功项，保留 $($script:Queue.Count) 个未完成/失败项方便重试"
     }
 }
 
-function Abort-CurrentJobs {
-    if (-not $script:IsBusy) { return }
+function Abort-CurrentJobs([bool]$silent = $false) {
+    if (-not $script:IsBusy -and $script:CurrentProc -eq $null) { return }
     $timer.Stop()
     if ($script:CurrentProc -ne $null) {
         try {
@@ -334,14 +391,19 @@ function Abort-CurrentJobs {
         } catch {}
         $script:CurrentProc = $null
     }
+    $script:ErrReadTask = $null
     $script:JobQueue.Clear()
     $script:BatchOutFiles.Clear()
+    $script:SucceededSrcs.Clear()
+    $script:FailedCount = 0
     $script:IsBusy = $false
     $script:OnAllDone = $null
     $script:HadSuccess = $false
-    $TxtStatus.Text = "· 已急停"
-    $TxtStatus.Foreground = "#F87171"
-    Out-Line "[急停] 已强行中止当前任务并清空剩余队列"
+    if (-not $silent) {
+        $TxtStatus.Text = "· 已急停"
+        $TxtStatus.Foreground = "#F87171"
+        Out-Line "[急停] 已强行中止当前任务并清空剩余队列"
+    }
 }
 
 function Find-LatestVideo {
@@ -388,16 +450,29 @@ $timer.Add_Tick({
     if ($script:CurrentProc -ne $null) {
         if ($script:CurrentProc.HasExited) {
             $code = $script:CurrentProc.ExitCode
-            $err  = $script:CurrentProc.StandardError.ReadToEnd().Trim()
+            $err  = ""
+            if ($script:ErrReadTask -ne $null) {
+                try {
+                    if ($script:ErrReadTask.Wait(2000)) {
+                        $err = $script:ErrReadTask.Result.Trim()
+                    }
+                } catch {}
+                $script:ErrReadTask = $null
+            }
             $job  = $script:CurrentJob
             $elapsed = ((Get-Date) - $job.StartTime).TotalSeconds.ToString("0.0")
             $script:CurrentProc.Dispose()
             $script:CurrentProc = $null
             if ($code -eq 0) {
                 $script:HadSuccess = $true
+                if ($job.SourcePaths) {
+                    foreach ($sp in $job.SourcePaths) { [void]$script:SucceededSrcs.Add($sp) }
+                }
                 $stat = "耗时 ${elapsed}s"
                 if ($job.OutFile -and (Test-Path -LiteralPath $job.OutFile)) {
-                    $script:BatchOutFiles.Add($job.OutFile)
+                    if (-not $script:BatchOutFiles.Contains($job.OutFile)) {
+                        $script:BatchOutFiles.Add($job.OutFile)
+                    }
                     $outSz = Format-Size (Get-Item -LiteralPath $job.OutFile).Length
                     if ($job.InBytes -gt 0) {
                         $inSz = Format-Size $job.InBytes
@@ -411,6 +486,7 @@ $timer.Add_Tick({
                     Move-Item -LiteralPath $job.ArchiveFrom -Destination $DoneDir -Force
                 }
             } else {
+                $script:FailedCount++
                 Out-Line "[失败] $($job.Label) (退出码 $code)"
                 if ($err) { Out-Line "  └─ FFmpeg: $err" }
             }
@@ -434,12 +510,16 @@ $timer.Add_Tick({
         $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
         try {
             $script:CurrentProc = [System.Diagnostics.Process]::Start($psi)
+            $script:ErrReadTask = $script:CurrentProc.StandardError.ReadToEndAsync()
         } catch {
             Out-Line "[启动失败] 无法调用 ffmpeg：$($_.Exception.Message)"
             Out-Line "  └─ 请确认已安装 FFmpeg 并加入 PATH（推荐：winget install Gyan.FFmpeg）"
             $script:CurrentProc = $null
+            $script:ErrReadTask = $null
             $script:JobQueue.Clear()
             $script:BatchOutFiles.Clear()
+            $script:SucceededSrcs.Clear()
+            $script:FailedCount = 0
             $script:IsBusy = $false
             $script:OnAllDone = $null
             $script:HadSuccess = $false
@@ -453,11 +533,13 @@ $timer.Add_Tick({
         $TxtStatus.Text = "· 就绪"
         $TxtStatus.Foreground = "#6EE7B7"
         if ($script:HadSuccess) {
-            Clear-QueueAuto
+            Clear-QueueAfterBatch ($script:FailedCount -eq 0)
             if ($script:OnAllDone) { & $script:OnAllDone }
             Show-DragOutBar @($script:BatchOutFiles)
         }
         $script:BatchOutFiles.Clear()
+        $script:SucceededSrcs.Clear()
+        $script:FailedCount = 0
         $script:OnAllDone = $null
         $script:HadSuccess = $false
     }
@@ -465,17 +547,22 @@ $timer.Add_Tick({
 
 function Run-Slice([string]$vidPath, [string]$s, [string]$e, [string]$note) {
     if (-not (Test-FFmpegReady)) { return }
+    if (-not (Test-TimestampArg $s) -or -not (Test-TimestampArg $e)) {
+        Out-Line "[参数错误] 起止时间格式无效（示例：12 20 或 00:01:05 00:01:20）"
+        return
+    }
     $fi = Get-Item -LiteralPath $vidPath
-    $outSlice = Join-Path $OutDir "$($fi.BaseName)_精审切片.mp4"
+    $safeRange = ("{0}-{1}" -f $s, $e).Replace(":", ".")
+    $reserved = New-Object System.Collections.Generic.HashSet[string]
+    $outSlice = Get-UniqueOutPath $OutDir "$($fi.BaseName)_精审切片_$safeRange" ".mp4" $reserved
     $fontPrefix = Get-DrawtextFontPrefix "C:\Windows\Fonts\arial.ttf"
     $vf = "scale='min(1920\,iw)':-2,drawtext=${fontPrefix}text='%{pts\:hms} (F%{n})':x=16:y=16:fontsize=28:fontcolor=yellow:box=1:boxcolor=black@0.7"
     $args = "-y -hide_banner -v error -ss $s -to $e -i `"$($fi.FullName)`" -vf `"$vf`" -c:v libx264 -preset fast -crf 20 -c:a aac `"$outSlice`""
-    $script:JobQueue.Enqueue(@{ Label = "[2·动效切片 原帧率+帧号 $s~$e MP4] $($fi.Name)"; Args = $args; ArchiveFrom = $null; OutFile = $outSlice; InBytes = $fi.Length })
+    $script:JobQueue.Enqueue(@{ Label = "[2·动效切片 原帧率+帧号 $s~$e MP4] $($fi.Name)"; Args = $args; ArchiveFrom = $null; OutFile = $outSlice; InBytes = $fi.Length; SourcePaths = @($vidPath) })
     $script:OnAllDone = {
         $prompt = "这是原帧率局部精审切片（左上角为时间戳与帧号）。请重点检查动效丝滑度、缓动曲线是否生硬、有无掉帧闪烁或转场穿帮，直接报具体时间和修改建议。"
         if ($note) { $prompt += "`n重点关注/吐槽：`n- $note" }
-        [Windows.Clipboard]::SetText($prompt)
-        Out-Line "[剪贴板] 动效精审提示词已复制！"
+        Set-ClipboardSafe $prompt "[剪贴板] 动效精审提示词已复制！" | Out-Null
     }.GetNewClosure()
     $timer.Start()
 }
@@ -572,29 +659,30 @@ function Invoke-CommandLine([string]$raw) {
             if ($videos.Count -eq 0) { Out-Line "[提示] 请拖入视频、点「抓最新录屏」，或放入「01_放入素材」"; return }
             $fps = 5; $useDec = $true; $useMic = $false
             if ($parts.Count -ge 2 -and ($parts[1] -match '^\d+$')) { $fps = [int]$parts[1] }
+            if ($fps -lt 1 -or $fps -gt 120) { Out-Line "[参数错误] 帧率需在 1~120 之间（如：1 5 或 1 10）"; return }
             if ($parts -contains "raw" -or $parts -contains "full") { $useDec = $false }
             if ($parts -contains "mic") { $useMic = $true; $useDec = $false }
             $fromInDir = ($script:Queue.Count -eq 0)
             $modeTag = if ($useMic) { "1·录屏 ${fps}fps 留语音(不去静止) MP4" } elseif ($useDec) { "1·录屏 ${fps}fps 去静止 无声 MP4" } else { "1·录屏 ${fps}fps 不去静止 无声 MP4" }
             $fontPrefix = Get-DrawtextFontPrefix "C:\Windows\Fonts\arial.ttf"
+            $reserved = New-Object System.Collections.Generic.HashSet[string]
 
             foreach ($v in $videos) {
                 $fi = Get-Item -LiteralPath $v
-                $suffix = if ($useMic) { "_forAI_${fps}fps_mic.mp4" } else { "_forAI_${fps}fps.mp4" }
-                $outMp4 = Join-Path $OutDir "$($fi.BaseName)$suffix"
+                $stem = if ($useMic) { "$($fi.BaseName)_forAI_${fps}fps_mic" } else { "$($fi.BaseName)_forAI_${fps}fps" }
+                $outMp4 = Get-UniqueOutPath $OutDir $stem ".mp4" $reserved
                 $vf = "fps=$fps,scale='min(1920\,iw)':-2:flags=lanczos,drawtext=${fontPrefix}text='%{pts\:hms}':x=16:y=16:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.7"
                 if ($useDec) { $vf += ",mpdecimate=hi=64*6:lo=64*3:frac=0.02,setpts=N/($fps*TB)" }
                 $audioArg = if ($useMic) { "-c:a aac -ac 1 -ar 16000 -b:a 48k" } else { "-an" }
                 $args = "-y -hide_banner -v error -i `"$v`" -vf `"$vf`" $audioArg -r $fps -c:v libx264 -preset veryfast -tune stillimage -crf 26 -pix_fmt yuv420p `"$outMp4`""
-                $script:JobQueue.Enqueue(@{ Label = "[$modeTag] $($fi.Name)"; Args = $args; ArchiveFrom = $(if ($fromInDir) { $v } else { $null }); OutFile = $outMp4; InBytes = $fi.Length })
+                $script:JobQueue.Enqueue(@{ Label = "[$modeTag] $($fi.Name)"; Args = $args; ArchiveFrom = $(if ($fromInDir) { $v } else { $null }); OutFile = $outMp4; InBytes = $fi.Length; SourcePaths = @($v) })
             }
             $script:OnAllDone = {
                 $voiceDesc = if ($useMic) { "带本人语音吐槽，请重点结合语音内容排查" } else { "无声" }
                 $prompt = "这是一段网页 UI 与交互验收录屏（${fps}fps 浓缩，左上角为原片时间戳，${voiceDesc}）。`n请完整观看并按「原片时间戳 ｜ 问题模块 ｜ 具体问题与修改建议」输出表格，不要客套。`n重点排查：1. 窄屏/缩放布局挤压或裁切；2. 弹窗/悬浮标遮挡；3. 鼠标轨迹、点击反馈与视觉错位。"
                 if ($note) { $prompt += "`n重点关注/吐槽：`n- $note" }
                 Set-Content -Path (Join-Path $OutDir "验收提示词.txt") -Value $prompt -Encoding UTF8
-                [Windows.Clipboard]::SetText($prompt)
-                Out-Line "[剪贴板] 验收提示词已复制！"
+                Set-ClipboardSafe $prompt "[剪贴板] 验收提示词已复制！" | Out-Null
             }.GetNewClosure()
             $timer.Start()
         }
@@ -628,14 +716,14 @@ function Invoke-CommandLine([string]$raw) {
                 $labels += "[v$i]"
             }
             $fc = ($filters -join ";") + ";${labels}hstack=inputs=$($imgs.Count)"
-            $outImg = Join-Path $OutDir ("AB对比_" + (Get-Date -Format "HHmmss") + ".jpg")
+            $reserved = New-Object System.Collections.Generic.HashSet[string]
+            $outImg = Get-UniqueOutPath $OutDir ("AB对比_" + (Get-Date -Format "HHmmss")) ".jpg" $reserved
             $args = "-y -hide_banner -v error $inArgs -filter_complex `"$fc`" `"$outImg`""
-            $script:JobQueue.Enqueue(@{ Label = "[3·A/B拼图 横向$($imgs.Count)张 JPG] 对比图"; Args = $args; ArchiveFrom = $null; OutFile = $outImg; InBytes = 0 })
+            $script:JobQueue.Enqueue(@{ Label = "[3·A/B拼图 横向$($imgs.Count)张 JPG] 对比图"; Args = $args; ArchiveFrom = $null; OutFile = $outImg; InBytes = 0; SourcePaths = $imgs })
             $script:OnAllDone = {
                 $prompt = "这是一张多版本 A/B 对比拼图（左上角为文件名）。请直接对比它们在排版、视觉层级、细节修复上的差异，指出哪个更好以及残留问题。"
                 if ($note) { $prompt += "`n重点对比/吐槽：`n- $note" }
-                [Windows.Clipboard]::SetText($prompt)
-                Out-Line "[剪贴板] 对比提示词已复制！"
+                Set-ClipboardSafe $prompt "[剪贴板] 对比提示词已复制！" | Out-Null
             }.GetNewClosure()
             $timer.Start()
         }
@@ -644,19 +732,21 @@ function Invoke-CommandLine([string]$raw) {
             $allow = @(".html",".css",".js",".ts",".jsx",".tsx",".py",".json",".md",".ps1",".bat",".cmd",".vue",".svelte")
             $targets = @(Get-TargetPaths $allow $true)
             if ($targets.Count -eq 0) { Out-Line "[提示] 请拖入代码文件或项目文件夹"; return }
-            $ignoreDir = "\\(node_modules|\.git|dist|build|\.next|venv|__pycache__)\\"
+            $ignoreDir = "(^|\\)(node_modules|\.git|dist|build|\.next|venv|__pycache__)\\"
             $ignoreFiles = @("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb")
             $maxBytes = 512KB
             $entries = @()
             $skipped = 0
+            $readErrors = 0
             foreach ($t in $targets) {
                 $item = Get-Item -LiteralPath $t
                 if ($item.PSIsContainer) {
                     $rootName = $item.Name
                     $rootLen = $item.FullName.TrimEnd('\').Length
-                    $found = Get-ChildItem -LiteralPath $t -Recurse -File | Where-Object {
+                    $found = Get-ChildItem -LiteralPath $t -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+                        $relPath = $_.FullName.Substring($rootLen + 1)
                         ($allow -contains $_.Extension.ToLower()) -and
-                        ($_.FullName -notmatch $ignoreDir) -and
+                        ($relPath -notmatch $ignoreDir) -and
                         ($ignoreFiles -notcontains $_.Name.ToLower()) -and
                         ($_.Name -notmatch '\.min\.(js|css)$')
                     }
@@ -666,46 +756,61 @@ function Invoke-CommandLine([string]$raw) {
                         $entries += @{ File = $f; Display = $rel.Replace('\', '/') }
                     }
                 } else {
+                    if (($ignoreFiles -contains $item.Name.ToLower()) -or ($item.Name -match '\.min\.(js|css)$')) { $skipped++; continue }
                     if ($item.Length -gt $maxBytes) { $skipped++; continue }
                     $entries += @{ File = $item; Display = $item.Name }
                 }
             }
-            if ($entries.Count -eq 0) { Out-Line "[提示] 未找到可打包的代码文件（已自动跳过锁文件与 >512KB 大文件）"; return }
+            if ($entries.Count -eq 0) { Out-Line "[提示] 未找到可打包的代码文件（已自动跳过锁文件、压缩文件与 >512KB 大文件）"; return }
             $sb = New-Object System.Text.StringBuilder
             if ($note) {
                 [void]$sb.AppendLine("需求/问题说明：$note")
                 [void]$sb.AppendLine("")
             }
+            $packed = 0
             foreach ($ent in $entries) {
                 $f = $ent.File
                 $ext = $f.Extension.TrimStart(".")
-                $content = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8
+                try {
+                    $content = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 -ErrorAction Stop
+                } catch {
+                    $readErrors++
+                    Out-Line "[跳过] 无法读取 $($ent.Display)：$($_.Exception.Message)"
+                    continue
+                }
                 if ($null -eq $content) { $content = "" }
+                $fence = Get-CodeFence $content
                 [void]$sb.AppendLine("### 文件: $($ent.Display)")
-                [void]$sb.AppendLine("``````$ext")
+                [void]$sb.AppendLine("$fence$ext")
                 [void]$sb.AppendLine($content)
-                [void]$sb.AppendLine("``````")
+                [void]$sb.AppendLine($fence)
                 [void]$sb.AppendLine("")
+                $packed++
             }
-            $outMd = Join-Path $OutDir ("代码打包_" + (Get-Date -Format "HHmmss") + ".md")
+            if ($packed -eq 0) { Out-Line "[提示] 所有候选代码文件均读取失败，未生成打包文件。"; return }
+            $reserved = New-Object System.Collections.Generic.HashSet[string]
+            $outMd = Get-UniqueOutPath $OutDir ("代码打包_" + (Get-Date -Format "HHmmss")) ".md" $reserved
             $txt = $sb.ToString()
             Set-Content -Path $outMd -Value $txt -Encoding UTF8
-            [Windows.Clipboard]::SetText($txt)
-            $skipMsg = if ($skipped -gt 0) { "，已跳过 $skipped 个超大文件" } else { "" }
-            Out-Line "[完成] [4·代码打包 共$($entries.Count)个文件 MD] $(Split-Path -Leaf $outMd) ($(Format-Size (Get-Item -LiteralPath $outMd).Length)$skipMsg，已进剪贴板)"
-            Clear-QueueAuto
+            $clipOk = Set-ClipboardSafe $txt
+            $skipMsg = if ($skipped -gt 0) { "，已跳过 $skipped 个过滤/超大文件" } else { "" }
+            $errMsg  = if ($readErrors -gt 0) { "，$readErrors 个读取失败" } else { "" }
+            $clipMsg = if ($clipOk) { "，已进剪贴板" } else { "" }
+            Out-Line "[完成] [4·代码打包 共${packed}个文件 MD] $(Split-Path -Leaf $outMd) ($(Format-Size (Get-Item -LiteralPath $outMd).Length)$skipMsg$errMsg$clipMsg)"
+            Clear-QueueAfterBatch $true
             Show-DragOutBar @($outMd)
         }
 
         "5" {
             if (-not (Test-FFmpegReady)) { return }
-            $medias = @(Get-TargetPaths @(".mp4",".mov",".mkv",".webm",".wav",".m4a",".flac"))
+            $medias = @(Get-TargetPaths @(".mp4",".mov",".mkv",".webm",".wav",".m4a",".flac",".mp3"))
             if ($medias.Count -eq 0) { Out-Line "[提示] 请拖入音视频文件"; return }
+            $reserved = New-Object System.Collections.Generic.HashSet[string]
             foreach ($m in $medias) {
                 $fi = Get-Item -LiteralPath $m
-                $outMp3 = Join-Path $OutDir "$($fi.BaseName)_音频.mp3"
+                $outMp3 = Get-UniqueOutPath $OutDir "$($fi.BaseName)_音频" ".mp3" $reserved
                 $args = "-y -hide_banner -v error -i `"$m`" -vn -ac 1 -ar 16000 -b:a 64k `"$outMp3`""
-                $script:JobQueue.Enqueue(@{ Label = "[5·极速抽音 单声道64k MP3] $($fi.Name)"; Args = $args; ArchiveFrom = $null; OutFile = $outMp3; InBytes = $fi.Length })
+                $script:JobQueue.Enqueue(@{ Label = "[5·极速抽音 单声道64k MP3] $($fi.Name)"; Args = $args; ArchiveFrom = $null; OutFile = $outMp3; InBytes = $fi.Length; SourcePaths = @($m) })
             }
             $script:OnAllDone = { Out-Line "[完成] 轻量 MP3 已导出" }
             $timer.Start()
@@ -730,25 +835,29 @@ $window.Add_PreviewKeyDown({
         return
     }
     if ($e.Key -eq [System.Windows.Input.Key]::V -and ([System.Windows.Input.Keyboard]::Modifiers -band [System.Windows.Input.ModifierKeys]::Control)) {
-        if ([Windows.Clipboard]::ContainsImage()) {
-            $img = [Windows.Clipboard]::GetImage()
-            if ($img) {
-                $script:ClipSeq++
-                $outPng = Join-Path $TmpDir ("截图_{0}_{1}.png" -f $script:ClipSeq, (Get-Date -Format "HHmmss"))
-                $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
-                $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($img))
-                $fs = [System.IO.File]::OpenWrite($outPng)
-                try { $enc.Save($fs) } finally { $fs.Close() }
-                Add-ToQueue $outPng | Out-Null
-                Out-Line "[粘贴截图] 已入队: $(Split-Path -Leaf $outPng)（凑齐2张直接按回车拼图）"
+        try {
+            if ([Windows.Clipboard]::ContainsImage()) {
+                $img = [Windows.Clipboard]::GetImage()
+                if ($img) {
+                    $script:ClipSeq++
+                    $outPng = Join-Path $TmpDir ("截图_{0}_{1}.png" -f $script:ClipSeq, (Get-Date -Format "HHmmss"))
+                    $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                    $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($img))
+                    $fs = [System.IO.File]::OpenWrite($outPng)
+                    try { $enc.Save($fs) } finally { $fs.Close() }
+                    Add-ToQueue $outPng | Out-Null
+                    Out-Line "[粘贴截图] 已入队: $(Split-Path -Leaf $outPng)（凑齐2张直接按回车拼图）"
+                    $e.Handled = $true
+                }
+            } elseif ([Windows.Clipboard]::ContainsFileDropList()) {
+                $files = [Windows.Clipboard]::GetFileDropList()
+                $added = 0
+                foreach ($f in $files) { if (Add-ToQueue $f) { $added++ } }
+                if ($added -gt 0) { Out-Line "[粘贴文件] 新增 $added 项到队列" }
                 $e.Handled = $true
             }
-        } elseif ([Windows.Clipboard]::ContainsFileDropList()) {
-            $files = [Windows.Clipboard]::GetFileDropList()
-            $added = 0
-            foreach ($f in $files) { if (Add-ToQueue $f) { $added++ } }
-            if ($added -gt 0) { Out-Line "[粘贴文件] 新增 $added 项到队列" }
-            $e.Handled = $true
+        } catch {
+            Out-Line "[剪贴板警告] 读取剪贴板失败，请稍后重试。"
         }
     }
 })
@@ -859,8 +968,9 @@ $TxtCmd.Add_KeyDown({
     }
 })
 
-# 关闭窗口时自动清理 _tmp_clip 临时截图
+# 关闭窗口时先终止后台 FFmpeg，再清理 _tmp_clip 临时截图
 $window.Add_Closed({
+    Abort-CurrentJobs $true
     if (Test-Path -LiteralPath $TmpDir) {
         Get-ChildItem -LiteralPath $TmpDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }

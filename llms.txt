@@ -37,7 +37,7 @@
 ### Mode 2: Animation Precision Slice
 - **Syntax**: `2 <start> <end> [-- custom note]` (e.g. `2 12 20` or `2 00:01:05 00:01:20`)
 - **Inputs**: First queued/found video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`)
-- **Outputs**: `02_输出结果/<name>_精审切片.mp4` + clipboard animation-review prompt
+- **Outputs**: `02_输出结果/<name>_精审切片_<start>-<end>.mp4` (auto-suffixed if exists) + clipboard animation-review prompt
 - **Behavior**: Preserves original FPS, caps width to `1920`, burns timestamp + frame index (`%{pts:hms} (F%{n})`), encodes H.264 CRF 20 + AAC.
 
 ### Mode 3: Multi-Image A/B Horizontal Stitch
@@ -54,12 +54,12 @@
 
 ### Mode 5: Fast Audio Extraction
 - **Syntax**: `5`
-- **Inputs**: `.mp4`, `.mov`, `.mkv`, `.webm`, `.wav`, `.m4a`, `.flac`
-- **Outputs**: `02_输出结果/<name>_音频.mp3`
+- **Inputs**: `.mp4`, `.mov`, `.mkv`, `.webm`, `.wav`, `.m4a`, `.flac`, `.mp3`
+- **Outputs**: `02_输出结果/<name>_音频.mp3` (auto-suffixed if exists)
 - **Behavior**: Strips video (`-vn`), outputs mono 16kHz 64kbps MP3.
 
 ## Reusable FFmpeg Recipes for Autonomous Agents
-Agents running in headless/CLI environments (without clicking the WPF UI) can invoke the exact underlying FFmpeg pipelines directly:
+Agents running in headless/CLI environments (without clicking the WPF UI) can invoke the exact underlying FFmpeg pipelines directly (note: on Windows FFmpeg builds without fontconfig, prepend `fontfile='C\:/Windows/Fonts/arial.ttf':` inside `drawtext=`):
 
 ```bash
 # 1. Compress UI recording (5fps + decimate static frames + original timestamp)
