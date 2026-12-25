@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate scripts & build native WinExe launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($f in @("app.ps1", "core.ps1", "install.ps1")) {
+            $errs = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$errs) | Out-Null
+            if ($errs.Count -gt 0) { throw "Syntax error in $f" }
+          }
+          $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /optimize+ /utf8output /reference:System.Windows.Forms.dll /out:AI验收工具箱.exe launcher\Launcher.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package release zip and SHA256SUMS
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $zipName = "ai-media-prep-$tag.zip"
+          $files = @(
+            "AI验收工具箱.exe",
+            "AI验收工具箱.vbs",
+            "启动工具箱.cmd",
+            "app.ps1",
+            "core.ps1",
+            "README.md",
+            "README_EN.md",
+            "llms.txt",
+            "CHANGELOG.md",
+            "LICENSE"
+          )
+          Compress-Archive -Path $files -DestinationPath $zipName -Force
+          $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Set-Content -Path "SHA256SUMS.txt" -Encoding ASCII
+          Write-Host "Packaged $zipName ($hash)"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ai-media-prep-${{ github.ref_name }}.zip
+            SHA256SUMS.txt
