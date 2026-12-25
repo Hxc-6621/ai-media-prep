@@ -3,6 +3,7 @@
 02_输出结果/
 03_已处理归档/
 _tmp_clip/
+config.json
 
 # Common media & temporary files
 *.mp4

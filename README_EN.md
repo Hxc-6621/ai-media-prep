@@ -29,7 +29,7 @@ irm https://raw.githubusercontent.com/Hxc-6621/ai-media-prep/main/install.ps1 | 
 
 | Mode | Purpose | Output |
 | :--- | :--- | :--- |
-| **1 · Screen Recording Compression** | Shrink large UI recordings for fast, low-token AI review | Default **5fps + static frame removal (`mpdecimate`) + original timestamp overlay**; supports custom FPS, `raw` (keep static frames), and `mic` (keep voiceover) |
+| **1 · Screen Recording Compression** | Shrink large UI recordings for fast, low-token AI review | Default **10fps + static frame removal (`mpdecimate`) + original timestamp overlay**; customizable defaults in `config.json`, plus `raw` and `mic` overrides |
 | **2 · Animation Precision Slice** | Inspect short transitions or jank at full framerate | Original FPS clip between start/end timestamps + **timestamp & frame number `(F123)` overlay** |
 | **3 · A/B Image Stitch** | Compare multiple UI screenshots side by side | Horizontally stacked image (`1080p` height) with each filename stamped at top-left |
 | **4 · Codebase Bundler** | Send a small project or folder to an LLM in one paste | Single `.md` file preserving relative paths; auto-skips `node_modules`, `.git`, lockfiles, minified assets, and files > 512 KB |
@@ -69,7 +69,7 @@ Restart the terminal or relaunch the app after installation.
 ## Quick Command Reference
 
 - **Empty Enter (GUI)**: Auto-detects queued file type (video → `1`, 2+ images → `3`, code/folder → `4`, audio → `5`).
-- **Compress recording**: `1` (5fps, decimated, muted) | `1 10` (10fps) | `1 5 raw` (no decimation) | `1 5 mic` (keep audio, no decimation).
+- **Compress recording**: `1` (uses saved defaults: initial 10fps, decimated, muted — customize via **设置 / `cfg`**) | `1 15` (custom 15fps) | `1 raw` (no decimation) | `1 mic` (keep audio, no decimation).
 - **Slice animation**: `2 12 20` or `2 00:01:05 00:01:20`.
 - **Append custom review notes**: Add `-- your note` to any command to inject it into the generated clipboard prompt, e.g.:
   ```text

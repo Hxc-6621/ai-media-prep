@@ -1,10 +1,11 @@
 ﻿Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
-$WorkDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$InDir   = Join-Path $WorkDir "01_放入素材"
-$OutDir  = Join-Path $WorkDir "02_输出结果"
-$DoneDir = Join-Path $WorkDir "03_已处理归档"
-$TmpDir  = Join-Path $WorkDir "_tmp_clip"
+$WorkDir    = Split-Path -Parent $MyInvocation.MyCommand.Path
+$InDir      = Join-Path $WorkDir "01_放入素材"
+$OutDir     = Join-Path $WorkDir "02_输出结果"
+$DoneDir    = Join-Path $WorkDir "03_已处理归档"
+$TmpDir     = Join-Path $WorkDir "_tmp_clip"
+$ConfigPath = Join-Path $WorkDir "config.json"
 New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | Out-Null
 
 [xml]$xaml = @"
@@ -65,6 +66,7 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
                 <Button Name="BtnOpenIn" Content="素材" Margin="0,0,6,0"/>
                 <Button Name="BtnOpenOut" Content="输出" Background="#1E3354" BorderBrush="#3B66A8" Margin="0,0,6,0"/>
                 <Button Name="BtnClear" Content="清空" Margin="0,0,6,0"/>
+                <Button Name="BtnSettings" Content="设置" Background="#1E293B" BorderBrush="#475569" Foreground="#CBD5E1" Margin="0,0,6,0"/>
                 <Button Name="BtnHelp" Content="说明 ?" Background="#2A2438" BorderBrush="#6D54A8" Foreground="#DDD6FE"/>
             </StackPanel>
         </DockPanel>
@@ -74,7 +76,7 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
             <Button Name="BtnScene1" Margin="0,0,6,0" Padding="6,7" Background="#1A2230" BorderBrush="#2E4263">
                 <StackPanel HorizontalAlignment="Center">
                     <TextBlock Text="1 · 录屏浓缩" FontWeight="Bold" FontSize="12" Foreground="#93C5FD" HorizontalAlignment="Center"/>
-                    <TextBlock Text="UI 验收 / 语音" FontSize="10" Foreground="#7C8BA1" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    <TextBlock Name="TxtScene1Sub" Text="默认 10fps / 去静止" FontSize="10" Foreground="#7C8BA1" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                 </StackPanel>
             </Button>
             <Button Name="BtnScene2" Margin="0,0,6,0" Padding="6,7" Background="#242018" BorderBrush="#594823">
@@ -103,29 +105,50 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
             </Button>
         </UniformGrid>
 
-        <!-- 2. 可折叠彩色详细说明书（默认收起） -->
-        <Border Name="PnlHelp" Grid.Row="2" Visibility="Collapsed" Background="#171A22" BorderBrush="#4C3B73" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,10">
-            <StackPanel>
-                <DockPanel Margin="0,0,0,6">
-                    <TextBlock Text="使用说明书（点上方场景卡片可锁定模式，再点解锁）" FontWeight="Bold" FontSize="12" Foreground="#FFFFFF"/>
-                    <TextBlock Text="敲 ? 或点右上角「说明 ?」随时收起" DockPanel.Dock="Right" FontSize="11" Foreground="#8E96A4"/>
-                </DockPanel>
-                <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#93C5FD" TextWrapping="Wrap"
-                           Text="■ [1 录屏浓缩]  1 (默认5fps去静止)  |  1 10 (指定帧率2/5/10/30)  |  1 5 raw (不去静止)  |  1 5 mic (保留人声吐槽，自动关去静止)"/>
-                <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#FCD34D" Margin="0,4,0,0" TextWrapping="Wrap"
-                           Text="■ [2 动效切片]  2 (回车后分步问起止时间)  |  2 12 20 (直接切12~20秒)  |  2 00:01:05 00:01:20"/>
-                <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#C4B5FD" Margin="0,4,0,0" TextWrapping="Wrap"
-                           Text="■ [3 A/B拼图]   拖入或 Ctrl+V 粘贴 2 张以上截图，敲 3 或直接空回车横向拼接并印文件名"/>
-                <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#6EE7B7" Margin="0,4,0,0" TextWrapping="Wrap"
-                           Text="■ [4 代码打包]  拖入代码文件或项目文件夹，敲 4 自动过滤 node_modules/.git 合并为 .md 并复制"/>
-                <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#F9A8D4" Margin="0,4,0,0" TextWrapping="Wrap"
-                           Text="■ [5 极速抽音]  拖入音视频，敲 5 提取单声道轻量 MP3 喂给 AI 听节奏或转文字"/>
-                <Border Background="#111319" CornerRadius="4" Padding="8,5" Margin="0,6,0,0">
-                    <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap"
-                               Text="★ 省事技巧：未锁定时「空回车」按文件类型自动执行 | 锁定场景后可直接打吐槽文字回车 | 末尾加 -- 吐槽内容 自动拼进剪贴板 | 运行中按 Esc 急停 | 敲 cls 清屏"/>
-                </Border>
-            </StackPanel>
-        </Border>
+        <!-- 2. 可折叠面板区：说明 & 自定义默认设置（互斥展开） -->
+        <StackPanel Grid.Row="2">
+            <Border Name="PnlHelp" Visibility="Collapsed" Background="#171A22" BorderBrush="#4C3B73" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,10">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <TextBlock Text="使用说明书（点上方场景卡片可锁定模式，再点解锁）" FontWeight="Bold" FontSize="12" Foreground="#FFFFFF"/>
+                        <TextBlock Text="敲 ? 或点右上角「说明 ?」随时收起" DockPanel.Dock="Right" FontSize="11" Foreground="#8E96A4"/>
+                    </DockPanel>
+                    <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#93C5FD" TextWrapping="Wrap"
+                               Text="■ [1 录屏浓缩]  1 (按默认设置，初始10fps去静止)  |  1 15 (指定帧率)  |  1 raw (不去静止)  |  1 mic (保留语音吐槽)"/>
+                    <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#FCD34D" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="■ [2 动效切片]  2 (回车后分步问起止时间)  |  2 12 20 (直接切12~20秒)  |  2 00:01:05 00:01:20"/>
+                    <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#C4B5FD" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="■ [3 A/B拼图]   拖入或 Ctrl+V 粘贴 2 张以上截图，敲 3 或直接空回车横向拼接并印文件名"/>
+                    <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#6EE7B7" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="■ [4 代码打包]  拖入代码文件或项目文件夹，敲 4 自动过滤 node_modules/.git 合并为 .md 并复制"/>
+                    <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="#F9A8D4" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="■ [5 极速抽音]  拖入音视频，敲 5 提取单声道轻量 MP3 喂给 AI 听节奏或转文字"/>
+                    <Border Background="#111319" CornerRadius="4" Padding="8,5" Margin="0,6,0,0">
+                        <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap"
+                                   Text="★ 省事技巧：点右上角「设置」自定义默认帧率/去静止/语音（自动存 config.json） | 末尾加 -- 吐槽内容 自动拼进剪贴板 | Esc 急停 | cls 清屏"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <Border Name="PnlSettings" Visibility="Collapsed" Background="#171B24" BorderBrush="#3B66A8" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,10">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock Text="默认偏好设置（保存至本地 config.json，GUI 与 CLI 共用）" FontWeight="Bold" FontSize="12" Foreground="#FFFFFF"/>
+                        <TextBlock Text="敲 cfg 或点「设置」收起" DockPanel.Dock="Right" FontSize="11" Foreground="#8E96A4"/>
+                    </DockPanel>
+                    <WrapPanel VerticalAlignment="Center">
+                        <TextBlock Text="录屏默认帧率(fps):" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,6"/>
+                        <TextBox Name="TxtCfgFps" Width="52" Text="10" Background="#0F131A" Foreground="#FFFFFF" BorderBrush="#3B485E" BorderThickness="1" Padding="5,2" FontSize="12" Margin="0,0,16,6" VerticalContentAlignment="Center"/>
+                        <CheckBox Name="ChkCfgDec" Content="默认去除静止帧" IsChecked="True" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,16,6"/>
+                        <CheckBox Name="ChkCfgMic" Content="默认保留语音(自动关去静止)" IsChecked="False" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,16,6"/>
+                        <TextBlock Text="切片默认结束:" Foreground="#CBD5E1" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,6"/>
+                        <TextBox Name="TxtCfgSliceEnd" Width="76" Text="00:00:15" Background="#0F131A" Foreground="#FFFFFF" BorderBrush="#3B485E" BorderThickness="1" Padding="5,2" FontSize="12" Margin="0,0,14,6" VerticalContentAlignment="Center"/>
+                        <Button Name="BtnSaveCfg" Content="保存生效" Background="#1D4ED8" BorderBrush="#3B82F6" Foreground="#FFFFFF" Padding="10,3" FontSize="12" Margin="0,0,6,6"/>
+                        <Button Name="BtnResetCfg" Content="恢复默认" Padding="8,3" FontSize="12" Margin="0,0,0,6"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
 
         <!-- 3. 待处理队列 -->
         <Border Name="BdrQueue" Grid.Row="3" Background="#181B22" BorderBrush="#343B4B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,10">
@@ -196,9 +219,18 @@ $BtnRun        = $window.FindName("BtnRun")
 $BtnInstallFF  = $window.FindName("BtnInstallFFmpeg")
 $BtnCopyPrompt = $window.FindName("BtnCopyPrompt")
 $TxtStatus     = $window.FindName("TxtStatus")
-$ChkTop        = $window.FindName("ChkTop")
-$PnlHelp       = $window.FindName("PnlHelp")
-$PnlLastOut    = $window.FindName("PnlLastOut")
+$ChkTop         = $window.FindName("ChkTop")
+$PnlHelp        = $window.FindName("PnlHelp")
+$PnlSettings    = $window.FindName("PnlSettings")
+$BtnSettings    = $window.FindName("BtnSettings")
+$TxtScene1Sub   = $window.FindName("TxtScene1Sub")
+$TxtCfgFps      = $window.FindName("TxtCfgFps")
+$ChkCfgDec      = $window.FindName("ChkCfgDec")
+$ChkCfgMic      = $window.FindName("ChkCfgMic")
+$TxtCfgSliceEnd = $window.FindName("TxtCfgSliceEnd")
+$BtnSaveCfg     = $window.FindName("BtnSaveCfg")
+$BtnResetCfg    = $window.FindName("BtnResetCfg")
+$PnlLastOut     = $window.FindName("PnlLastOut")
 $DragOutArea   = $window.FindName("DragOutArea")
 $TxtLastOut    = $window.FindName("TxtLastOut")
 
@@ -230,6 +262,61 @@ $script:ReadyOutFiles = @()
 $script:LastPrompt    = ""
 $script:HadSuccess    = $false
 $script:ClipSeq       = 0
+$script:LoadingConfig = $false
+$script:Config        = [ordered]@{
+    default_fps       = 10
+    default_decimate  = $true
+    default_mic       = $false
+    default_slice_end = "00:00:15"
+    topmost           = $false
+}
+
+function Sync-ConfigUI {
+    $script:LoadingConfig = $true
+    try {
+        $TxtCfgFps.Text      = [string]$script:Config.default_fps
+        $ChkCfgDec.IsChecked = [bool]$script:Config.default_decimate
+        $ChkCfgMic.IsChecked = [bool]$script:Config.default_mic
+        $TxtCfgSliceEnd.Text = [string]$script:Config.default_slice_end
+        $ChkTop.IsChecked    = [bool]$script:Config.topmost
+        $window.Topmost      = [bool]$script:Config.topmost
+        $modeLbl = if ($script:Config.default_mic) { "留语音" } elseif ($script:Config.default_decimate) { "去静止" } else { "不去静止" }
+        $TxtScene1Sub.Text   = "默认 $($script:Config.default_fps)fps / $modeLbl"
+    } finally {
+        $script:LoadingConfig = $false
+    }
+}
+
+function Load-Config {
+    if (Test-Path -LiteralPath $ConfigPath) {
+        try {
+            $raw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $raw.default_fps -and ([int]$raw.default_fps -ge 1) -and ([int]$raw.default_fps -le 120)) {
+                $script:Config.default_fps = [int]$raw.default_fps
+            }
+            if ($null -ne $raw.default_decimate) { $script:Config.default_decimate = [bool]$raw.default_decimate }
+            if ($null -ne $raw.default_mic)      { $script:Config.default_mic      = [bool]$raw.default_mic }
+            if ($raw.default_slice_end -and (Test-TimestampArg ([string]$raw.default_slice_end))) {
+                $script:Config.default_slice_end = [string]$raw.default_slice_end
+            }
+            if ($null -ne $raw.topmost) { $script:Config.topmost = [bool]$raw.topmost }
+        } catch {
+            Out-Line "[配置警告] 读取 config.json 失败，已回退默认配置。"
+        }
+    }
+    Sync-ConfigUI
+}
+
+function Save-Config {
+    try {
+        $json = $script:Config | ConvertTo-Json -Depth 3
+        Set-Content -LiteralPath $ConfigPath -Value $json -Encoding UTF8
+        return $true
+    } catch {
+        Out-Line "[配置警告] 保存 config.json 失败：$($_.Exception.Message)"
+        return $false
+    }
+}
 
 function Out-Line([string]$msg) {
     $ts = Get-Date -Format "HH:mm:ss"
@@ -332,13 +419,14 @@ function Refresh-Prompt {
     if ($script:State -eq "WAIT_SLICE") {
         $TxtPrompt.Text = "起止时间 >"
         $TxtPrompt.Foreground = "#FCD34D"
-        $TxtCmdHint.Text = "输入两个时间如 12 20（直接回车默认 0~15秒，输入 q 取消）"
+        $TxtCmdHint.Text = "输入两个时间如 12 20（直接回车默认 0~$($script:Config.default_slice_end)，输入 q 取消）"
     } elseif ($script:LockedScene) {
         $n = $SceneBtns[$script:LockedScene].Name
         $TxtPrompt.Text = "[锁$($script:LockedScene)·$n] >"
         $TxtPrompt.Foreground = $SceneBtns[$script:LockedScene].ActiveBd
+        $defMode = if ($script:Config.default_mic) { "留语音" } elseif ($script:Config.default_decimate) { "去静止" } else { "不去静止" }
         $TxtCmdHint.Text = switch ($script:LockedScene) {
-            "1" { "直接回车 5fps 去静止 | 可输: 10 / 5 raw / 5 mic / 直接打吐槽文字" }
+            "1" { "直接回车 $($script:Config.default_fps)fps $defMode | 可输: 15 / raw / mic / 直接打吐槽文字" }
             "2" { "输入起止时间如 12 20 或 00:01:05 00:01:20（留空回车按提示输入）" }
             "3" { "拖入或 Ctrl+V 粘贴 >=2 张截图，直接回车拼图（可直接打对比重点）" }
             "4" { "拖入代码文件或项目文件夹，直接回车打包为 .md（可直接打需求说明）" }
@@ -348,7 +436,7 @@ function Refresh-Prompt {
     } else {
         $TxtPrompt.Text = "CMD >"
         $TxtPrompt.Foreground = "#60A5FA"
-        $TxtCmdHint.Text = "拖入文件后直接点右侧「执行」或敲回车自动处理 | 输入 ? 查看全部参数"
+        $TxtCmdHint.Text = "拖入文件后直接点右侧「执行」或敲回车自动处理 | 点「设置」自定义默认参数"
     }
     $TxtCmdHint.Visibility = if ([string]::IsNullOrEmpty($TxtCmd.Text)) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
 }
@@ -640,9 +728,15 @@ function Run-Slice([string]$vidPath, [string]$s, [string]$e, [string]$note) {
 function Invoke-CommandLine([string]$raw) {
     $cmd = $raw.Trim()
 
-    # 快捷帮助/清屏优先响应
+    # 快捷帮助/设置/清屏优先响应
     if ($cmd -in @("?", "？", "h", "help")) {
+        $PnlSettings.Visibility = [System.Windows.Visibility]::Collapsed
         $PnlHelp.Visibility = if ($PnlHelp.Visibility -eq "Visible") { "Collapsed" } else { "Visible" }
+        return
+    }
+    if ($cmd -in @("cfg", "config", "set")) {
+        $PnlHelp.Visibility = [System.Windows.Visibility]::Collapsed
+        $PnlSettings.Visibility = if ($PnlSettings.Visibility -eq "Visible") { "Collapsed" } else { "Visible" }
         return
     }
     if ($cmd -eq "cls") { $TxtConsole.Clear(); return }
@@ -664,7 +758,7 @@ function Invoke-CommandLine([string]$raw) {
             Refresh-Prompt
             return
         }
-        if ($cmd -eq "") { $s = "00:00:00"; $e = "00:00:15" }
+        if ($cmd -eq "") { $s = "00:00:00"; $e = $script:Config.default_slice_end }
         else {
             $p = $cmd -split "\s+"
             if ($p.Count -lt 2) { Out-Line "[提示] 请输入两个时间（空格分隔，如 12 20），或输入 q 取消。"; return }
@@ -702,7 +796,7 @@ function Invoke-CommandLine([string]$raw) {
     if ($cmd -eq "") {
         if ($script:Queue.Count -eq 0) { return }
         if ((@(Get-TargetPaths @(".mp4",".mov",".mkv",".webm",".avi"))).Count -gt 0) {
-            Out-Line "[智能回车] 识别为视频 -> 执行 [1] 5fps 浓缩"
+            Out-Line "[智能回车] 识别为视频 -> 执行 [1] $($script:Config.default_fps)fps 浓缩"
             $cmd = "1"
         } elseif ((@(Get-TargetPaths @(".png",".jpg",".jpeg",".webp"))).Count -ge 2) {
             Out-Line "[智能回车] 识别为多图 -> 执行 [3] A/B 拼图"
@@ -727,10 +821,15 @@ function Invoke-CommandLine([string]$raw) {
             if (-not (Test-FFmpegReady)) { return }
             $videos = @(Get-TargetPaths @(".mp4",".mov",".mkv",".webm",".avi"))
             if ($videos.Count -eq 0) { Out-Line "[提示] 请拖入视频、点「抓最新录屏」，或放入「01_放入素材」"; return }
-            $fps = 5; $useDec = $true; $useMic = $false
+            $fps = [int]$script:Config.default_fps
+            $useDec = [bool]$script:Config.default_decimate
+            $useMic = [bool]$script:Config.default_mic
+            if ($useMic) { $useDec = $false }
             if ($parts.Count -ge 2 -and ($parts[1] -match '^\d+$')) { $fps = [int]$parts[1] }
-            if ($fps -lt 1 -or $fps -gt 120) { Out-Line "[参数错误] 帧率需在 1~120 之间（如：1 5 或 1 10）"; return }
+            if ($fps -lt 1 -or $fps -gt 120) { Out-Line "[参数错误] 帧率需在 1~120 之间（如：1 10 或 1 15）"; return }
             if ($parts -contains "raw" -or $parts -contains "full") { $useDec = $false }
+            if ($parts -contains "dec") { $useDec = $true; $useMic = $false }
+            if ($parts -contains "mute") { $useMic = $false }
             if ($parts -contains "mic") { $useMic = $true; $useDec = $false }
             $fromInDir = ($script:Queue.Count -eq 0)
             $modeTag = if ($useMic) { "1·录屏 ${fps}fps 留语音(不去静止) MP4" } elseif ($useDec) { "1·录屏 ${fps}fps 去静止 无声 MP4" } else { "1·录屏 ${fps}fps 不去静止 无声 MP4" }
@@ -987,7 +1086,48 @@ $window.FindName("BtnCloseOut").Add_Click({
 
 # 顶栏按钮
 $window.FindName("BtnHelp").Add_Click({
+    $PnlSettings.Visibility = [System.Windows.Visibility]::Collapsed
     $PnlHelp.Visibility = if ($PnlHelp.Visibility -eq "Visible") { "Collapsed" } else { "Visible" }
+    $TxtCmd.Focus() | Out-Null
+})
+$BtnSettings.Add_Click({
+    $PnlHelp.Visibility = [System.Windows.Visibility]::Collapsed
+    $PnlSettings.Visibility = if ($PnlSettings.Visibility -eq "Visible") { "Collapsed" } else { "Visible" }
+    if ($PnlSettings.Visibility -eq "Visible") { Sync-ConfigUI }
+    $TxtCmd.Focus() | Out-Null
+})
+$BtnSaveCfg.Add_Click({
+    $fpsText = $TxtCfgFps.Text.Trim()
+    if ($fpsText -notmatch '^\d+$' -or ([int]$fpsText -lt 1) -or ([int]$fpsText -gt 120)) {
+        Out-Line "[设置错误] 默认帧率需为 1~120 的整数。"
+        return
+    }
+    $sliceEnd = $TxtCfgSliceEnd.Text.Trim()
+    if (-not (Test-TimestampArg $sliceEnd)) {
+        Out-Line "[设置错误] 切片默认结束时间格式无效（示例：15 或 00:00:15）。"
+        return
+    }
+    $script:Config.default_fps       = [int]$fpsText
+    $script:Config.default_mic       = [bool]$ChkCfgMic.IsChecked
+    $script:Config.default_decimate  = if ($script:Config.default_mic) { $false } else { [bool]$ChkCfgDec.IsChecked }
+    $script:Config.default_slice_end = $sliceEnd
+    Sync-ConfigUI
+    Refresh-Prompt
+    if (Save-Config) {
+        Out-Line "[设置已保存] 默认 $($script:Config.default_fps)fps | 去静止=$($script:Config.default_decimate) | 语音=$($script:Config.default_mic) | 切片结束=$($script:Config.default_slice_end)"
+        $PnlSettings.Visibility = [System.Windows.Visibility]::Collapsed
+    }
+    $TxtCmd.Focus() | Out-Null
+})
+$BtnResetCfg.Add_Click({
+    $script:Config.default_fps       = 10
+    $script:Config.default_decimate  = $true
+    $script:Config.default_mic       = $false
+    $script:Config.default_slice_end = "00:00:15"
+    $script:Config.topmost           = $false
+    Sync-ConfigUI
+    Refresh-Prompt
+    if (Save-Config) { Out-Line "[设置] 已恢复默认配置（10fps / 去静止 / 无声 / 切片 00:00:15）。" }
     $TxtCmd.Focus() | Out-Null
 })
 $window.FindName("BtnGrabLatest").Add_Click({
@@ -1040,8 +1180,14 @@ $LstFiles.Add_KeyDown({
     if ($e.Key -eq [System.Windows.Input.Key]::Delete) { Remove-SelectedQueueItem; $e.Handled = $true }
 })
 
-$ChkTop.Add_Checked({ $window.Topmost = $true })
-$ChkTop.Add_Unchecked({ $window.Topmost = $false })
+$ChkTop.Add_Checked({
+    $window.Topmost = $true
+    if (-not $script:LoadingConfig) { $script:Config.topmost = $true; Save-Config | Out-Null }
+})
+$ChkTop.Add_Unchecked({
+    $window.Topmost = $false
+    if (-not $script:LoadingConfig) { $script:Config.topmost = $false; Save-Config | Out-Null }
+})
 
 $TxtCmd.Add_KeyDown({
     param($s, $e)
@@ -1093,7 +1239,8 @@ $window.Add_Closed({
 })
 
 $window.Add_Loaded({
-    Out-Line "就绪。拖入文件后点「执行」或直接回车即可自动处理；点上方「1~5」卡片可锁定场景。"
+    Load-Config
+    Out-Line "就绪（当前录屏默认：$($script:Config.default_fps)fps）。拖入文件后点「执行」或回车即可自动处理；点右上角「设置」可改默认参数。"
     if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
         Refresh-ProcessPath
     }

@@ -30,7 +30,7 @@
 - **Inputs**: `.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`
 - **Outputs**: `02_输出结果/<name>_forAI_<fps>fps.mp4` (or `_mic.mp4`) + clipboard review prompt + `02_输出结果/验收提示词.txt`
 - **Behavior**:
-  - Default: `5fps`, scale max width `1920`, burn original timestamp (`%{pts:hms}`) at top-left, remove static frames (`mpdecimate=hi=64*6:lo=64*3:frac=0.02`), mute audio (`-an`).
+  - Default: `10fps` (customizable via local `config.json` or GUI Settings panel), scale max width `1920`, burn original timestamp (`%{pts:hms}`) at top-left, remove static frames (`mpdecimate=hi=64*6:lo=64*3:frac=0.02`), mute audio (`-an`).
   - `raw` / `full`: Disables static frame removal.
   - `mic`: Keeps audio (`aac`, mono, 16kHz, 48kbps) and disables static frame removal to preserve A/V sync.
 
@@ -62,8 +62,8 @@
 Agents running in headless/CLI environments (without clicking the WPF UI) can invoke the exact underlying FFmpeg pipelines directly (note: on Windows FFmpeg builds without fontconfig, prepend `fontfile='C\:/Windows/Fonts/arial.ttf':` inside `drawtext=`):
 
 ```bash
-# 1. Compress UI recording (5fps + decimate static frames + original timestamp)
-ffmpeg -y -i "<input.mp4>" -vf "fps=5,scale='min(1920\,iw)':-2:flags=lanczos,drawtext=text='%{pts\:hms}':x=16:y=16:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.7,mpdecimate=hi=64*6:lo=64*3:frac=0.02,setpts=N/(5*TB)" -an -r 5 -c:v libx264 -preset veryfast -tune stillimage -crf 26 -pix_fmt yuv420p "<output_forAI_5fps.mp4>"
+# 1. Compress UI recording (10fps + decimate static frames + original timestamp)
+ffmpeg -y -i "<input.mp4>" -vf "fps=10,scale='min(1920\,iw)':-2:flags=lanczos,drawtext=text='%{pts\:hms}':x=16:y=16:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.7,mpdecimate=hi=64*6:lo=64*3:frac=0.02,setpts=N/(10*TB)" -an -r 10 -c:v libx264 -preset veryfast -tune stillimage -crf 26 -pix_fmt yuv420p "<output_forAI_10fps.mp4>"
 
 # 2. High-FPS precision slice with frame numbers
 ffmpeg -y -ss 12 -to 20 -i "<input.mp4>" -vf "scale='min(1920\,iw)':-2,drawtext=text='%{pts\:hms} (F%{n})':x=16:y=16:fontsize=28:fontcolor=yellow:box=1:boxcolor=black@0.7" -c:v libx264 -preset fast -crf 20 -c:a aac "<output_slice.mp4>"

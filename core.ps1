@@ -1,10 +1,45 @@
 ﻿[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$WorkDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$InDir   = Join-Path $WorkDir "01_放入素材"
-$OutDir  = Join-Path $WorkDir "02_输出结果"
-$DoneDir = Join-Path $WorkDir "03_已处理归档"
+$WorkDir    = Split-Path -Parent $MyInvocation.MyCommand.Path
+$InDir      = Join-Path $WorkDir "01_放入素材"
+$OutDir     = Join-Path $WorkDir "02_输出结果"
+$DoneDir    = Join-Path $WorkDir "03_已处理归档"
+$ConfigPath = Join-Path $WorkDir "config.json"
 
 New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir | Out-Null
+
+$script:Config = [ordered]@{
+    default_fps       = 10
+    default_decimate  = $true
+    default_mic       = $false
+    default_slice_end = "00:00:15"
+    topmost           = $false
+}
+
+function Load-Config {
+    if (Test-Path -LiteralPath $ConfigPath) {
+        try {
+            $raw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $raw.default_fps -and ([int]$raw.default_fps -ge 1) -and ([int]$raw.default_fps -le 120)) {
+                $script:Config.default_fps = [int]$raw.default_fps
+            }
+            if ($null -ne $raw.default_decimate) { $script:Config.default_decimate = [bool]$raw.default_decimate }
+            if ($null -ne $raw.default_mic)      { $script:Config.default_mic      = [bool]$raw.default_mic }
+            if ($raw.default_slice_end -and ($raw.default_slice_end -match '^(\d+(\.\d+)?|\d{1,2}:\d{2}(:\d{2})?(\.\d+)?)$')) {
+                $script:Config.default_slice_end = [string]$raw.default_slice_end
+            }
+            if ($null -ne $raw.topmost) { $script:Config.topmost = [bool]$raw.topmost }
+        } catch {}
+    }
+}
+
+function Save-Config {
+    try {
+        Set-Content -LiteralPath $ConfigPath -Value ($script:Config | ConvertTo-Json -Depth 3) -Encoding UTF8
+        return $true
+    } catch { return $false }
+}
+
+Load-Config
 
 function Get-MediaFiles($exts) {
     return @(Get-ChildItem -LiteralPath $InDir -File | Where-Object { $exts -contains $_.Extension.ToLower() })
@@ -78,14 +113,15 @@ while ($true) {
         Write-Host "  [警告] 未检测到 ffmpeg（功能 1/2/3/5 需要）：winget install Gyan.FFmpeg" -ForegroundColor Yellow
         Write-Host "-----------------------------------------------------"
     }
-    Write-Host "  [1] UI 录屏浓缩 (默认5fps去静止；支持参数如: 1 10 / 1 5 raw / 1 5 mic)"
+    $defMode = if ($script:Config.default_mic) { "留语音" } elseif ($script:Config.default_decimate) { "去静止" } else { "不去静止" }
+    Write-Host "  [1] UI 录屏浓缩 (当前默认 $($script:Config.default_fps)fps $defMode；支持如: 1 15 / 1 raw / 1 mic)"
     Write-Host "  [2] 动效局部精审切片 (原帧率 + 帧号水印；支持如: 2 12 20)"
     Write-Host "  [3] 多图 A/B 对比拼图 (横向拼接 + 印文件名)"
     Write-Host "  [4] 项目代码一键打包 (保留相对路径，过滤锁文件，合并为 .md)"
     Write-Host "  [5] 音视频极速抽音 (压成单声道轻量 MP3 喂 AI)"
     Write-Host "-----------------------------------------------------"
     Write-Host "  提示：末尾加「-- 吐槽说明」会自动拼入剪贴板提示词" -ForegroundColor DarkGray
-    Write-Host "  [A] 打开「01_放入素材」   [B] 打开「02_输出结果」   [0] 退出"
+    Write-Host "  [A] 打开「01_放入素材」   [B] 打开「02_输出结果」   [C] 默认设置   [0] 退出"
     Write-Host "=====================================================" -ForegroundColor Cyan
 
     $rawInput = Read-Host "请输入功能编号或带参数指令并回车"
@@ -103,10 +139,15 @@ while ($true) {
             $videos = Get-MediaFiles @(".mp4", ".mov", ".mkv", ".webm", ".avi")
             if ($videos.Count -eq 0) { Write-Host "`n[提示] 01_放入素材 里没有视频。" -ForegroundColor Yellow; Pause; continue }
 
-            $fps = 5; $useDec = $true; $useMic = $false
+            $fps = [int]$script:Config.default_fps
+            $useDec = [bool]$script:Config.default_decimate
+            $useMic = [bool]$script:Config.default_mic
+            if ($useMic) { $useDec = $false }
             if ($parts.Count -ge 2 -and ($parts[1] -match '^\d+$')) { $fps = [int]$parts[1] }
-            if ($fps -lt 1 -or $fps -gt 120) { Write-Host "`n[参数错误] 帧率需在 1~120 之间（如：1 5 或 1 10）。" -ForegroundColor Red; Pause; continue }
+            if ($fps -lt 1 -or $fps -gt 120) { Write-Host "`n[参数错误] 帧率需在 1~120 之间（如：1 10 或 1 15）。" -ForegroundColor Red; Pause; continue }
             if ($parts -contains "raw" -or $parts -contains "full") { $useDec = $false }
+            if ($parts -contains "dec") { $useDec = $true; $useMic = $false }
+            if ($parts -contains "mute") { $useMic = $false }
             if ($parts -contains "mic") { $useMic = $true; $useDec = $false }
 
             $fontPrefix = Get-DrawtextFontPrefix "C:\Windows\Fonts\arial.ttf"
@@ -150,9 +191,9 @@ while ($true) {
                 $end   = $parts[2]
             } else {
                 $start = Read-Host "输入开始时间 (如 12 或 00:01:12，直接回车默认 00:00:00)"
-                $end   = Read-Host "输入结束时间 (如 20 或 00:01:20，直接回车默认 00:00:15)"
+                $end   = Read-Host "输入结束时间 (如 20 或 00:01:20，直接回车默认 $($script:Config.default_slice_end))"
                 if ([string]::IsNullOrWhiteSpace($start)) { $start = "00:00:00" }
-                if ([string]::IsNullOrWhiteSpace($end))   { $end   = "00:00:15" }
+                if ([string]::IsNullOrWhiteSpace($end))   { $end   = $script:Config.default_slice_end }
             }
             if (-not (Test-TimestampArg $start) -or -not (Test-TimestampArg $end)) {
                 Write-Host "`n[参数错误] 起止时间格式无效（示例：12 20 或 00:01:05 00:01:20）。" -ForegroundColor Red
@@ -278,6 +319,28 @@ while ($true) {
 
         "A" { Start-Process $InDir }
         "B" { Start-Process $OutDir }
+        "C" {
+            Write-Host "`n--- 当前默认设置（保存于 config.json）---" -ForegroundColor Cyan
+            $newFps = Read-Host "录屏默认帧率 1~120（当前 $($script:Config.default_fps)，回车保持不变）"
+            if (-not [string]::IsNullOrWhiteSpace($newFps)) {
+                if ($newFps -match '^\d+$' -and [int]$newFps -ge 1 -and [int]$newFps -le 120) { $script:Config.default_fps = [int]$newFps }
+                else { Write-Host "[忽略] 帧率无效，保持原值。" -ForegroundColor Yellow }
+            }
+            $newDec = Read-Host "默认去除静止帧 y/n（当前 $(if ($script:Config.default_decimate) {'y'} else {'n'})，回车保持不变）"
+            if ($newDec -match '^[yYnN]$') { $script:Config.default_decimate = ($newDec -match '^[yY]$') }
+            $newMic = Read-Host "默认保留人声吐槽 y/n（当前 $(if ($script:Config.default_mic) {'y'} else {'n'})，回车保持不变）"
+            if ($newMic -match '^[yYnN]$') {
+                $script:Config.default_mic = ($newMic -match '^[yY]$')
+                if ($script:Config.default_mic) { $script:Config.default_decimate = $false }
+            }
+            $newSlice = Read-Host "切片默认结束时间（当前 $($script:Config.default_slice_end)，回车保持不变）"
+            if (-not [string]::IsNullOrWhiteSpace($newSlice)) {
+                if (Test-TimestampArg $newSlice.Trim()) { $script:Config.default_slice_end = $newSlice.Trim() }
+                else { Write-Host "[忽略] 时间格式无效，保持原值。" -ForegroundColor Yellow }
+            }
+            if (Save-Config) { Write-Host "[已保存] 新默认配置已写入 config.json！" -ForegroundColor Green }
+            Pause
+        }
         "0" { break }
         default { Write-Host "无效选项，请重新输入。" -ForegroundColor Red; Start-Sleep -Seconds 1 }
     }
