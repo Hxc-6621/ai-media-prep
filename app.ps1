@@ -59,6 +59,7 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <CheckBox Name="ChkTop" Content="置顶" IsChecked="False" Foreground="#9BA4B5" VerticalAlignment="Center" Margin="0,0,10,0" FontSize="12"/>
+                <Button Name="BtnInstallFFmpeg" Content="装 FFmpeg" Visibility="Collapsed" Background="#3B1D24" BorderBrush="#EF4444" Foreground="#FCA5A5" Margin="0,0,6,0"/>
                 <Button Name="BtnGrabLatest" Content="抓最新录屏" Background="#1D2E2A" BorderBrush="#2E6F5E" Foreground="#6EE7B7" Margin="0,0,6,0"/>
                 <Button Name="BtnRecallOut" Content="成品" Margin="0,0,6,0"/>
                 <Button Name="BtnOpenIn" Content="素材" Margin="0,0,6,0"/>
@@ -127,7 +128,7 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
         </Border>
 
         <!-- 3. 待处理队列 -->
-        <Border Grid.Row="3" Background="#181B22" BorderBrush="#343B4B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,10">
+        <Border Name="BdrQueue" Grid.Row="3" Background="#181B22" BorderBrush="#343B4B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,10">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -135,6 +136,8 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
                 </Grid.RowDefinitions>
                 <TextBlock Name="TxtQueueTitle" Grid.Row="0" Text="待处理队列 (0) — 拖入文件或 Ctrl+V 粘贴截图（双击/Del移除单条，留空读素材目录）" FontSize="11" Foreground="#8E96A4" Margin="0,0,0,4"/>
                 <ListBox Name="LstFiles" Grid.Row="1" Background="#121418" Foreground="#D8DEE9" BorderThickness="0" FontSize="12" FontFamily="Consolas, Microsoft YaHei UI"/>
+                <TextBlock Name="TxtQueueEmpty" Grid.Row="1" Text="拖入视频 / 截图 / 代码文件夹到窗口，或按 Ctrl+V 粘贴截图（也可点右上角「抓最新录屏」）"
+                           FontSize="12" Foreground="#525B6C" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
         </Border>
 
@@ -149,6 +152,7 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
         <Border Name="PnlLastOut" Grid.Row="5" Visibility="Collapsed" Background="#16263A" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,10">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Name="BtnCopyPrompt" Content="复制提示词" Visibility="Collapsed" Background="#1D2E2A" BorderBrush="#2E6F5E" Foreground="#6EE7B7" Padding="8,3" FontSize="11" Margin="6,0,0,0"/>
                     <Button Name="BtnPreviewOut" Content="预览" Padding="8,3" FontSize="11" Margin="6,0,0,0"/>
                     <Button Name="BtnLocateOut" Content="定位" Padding="8,3" FontSize="11" Margin="6,0,0,0"/>
                     <Button Name="BtnCloseOut" Content="×" Padding="8,2" FontSize="12" FontWeight="Bold" Foreground="#FCA5A5" Background="#2B1D24" BorderBrush="#7F1D1D" Margin="6,0,0,0"/>
@@ -160,11 +164,17 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
         </Border>
 
         <!-- 6. 底部命令行输入栏 -->
-        <Border Grid.Row="6" Background="#181C24" BorderBrush="#4B6EAF" BorderThickness="1.5" CornerRadius="6" Padding="10,7">
+        <Border Grid.Row="6" Background="#181C24" BorderBrush="#4B6EAF" BorderThickness="1.5" CornerRadius="6" Padding="10,6">
             <DockPanel>
                 <TextBlock Name="TxtPrompt" DockPanel.Dock="Left" Text="CMD &gt;" FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" FontWeight="Bold" Foreground="#60A5FA" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBox Name="TxtCmd" Background="Transparent" Foreground="#FFFFFF" CaretBrush="#60A5FA" BorderThickness="0"
-                         FontFamily="Consolas, Microsoft YaHei UI" FontSize="14" VerticalContentAlignment="Center"/>
+                <Button Name="BtnRun" DockPanel.Dock="Right" Content="执行 ↵" Background="#2563EB" BorderBrush="#3B82F6" Foreground="#FFFFFF" FontWeight="Bold" Padding="12,4" FontSize="12" Margin="8,0,0,0"/>
+                <Grid>
+                    <TextBlock Name="TxtCmdHint" Text="拖入文件后直接点右侧「执行」或敲回车自动处理 | 输入 ? 查看全部参数"
+                               FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" Foreground="#5B6577"
+                               VerticalAlignment="Center" Margin="2,0,0,0" IsHitTestVisible="False"/>
+                    <TextBox Name="TxtCmd" Background="Transparent" Foreground="#FFFFFF" CaretBrush="#60A5FA" BorderThickness="0"
+                             FontFamily="Consolas, Microsoft YaHei UI" FontSize="14" VerticalContentAlignment="Center"/>
+                </Grid>
             </DockPanel>
         </Border>
     </Grid>
@@ -174,11 +184,17 @@ New-Item -ItemType Directory -Force -Path $InDir, $OutDir, $DoneDir, $TmpDir | O
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $window = [Windows.Markup.XamlReader]::Load($reader)
 
+$BdrQueue      = $window.FindName("BdrQueue")
 $LstFiles      = $window.FindName("LstFiles")
 $TxtQueueTitle = $window.FindName("TxtQueueTitle")
+$TxtQueueEmpty = $window.FindName("TxtQueueEmpty")
 $TxtConsole    = $window.FindName("TxtConsole")
 $TxtPrompt     = $window.FindName("TxtPrompt")
 $TxtCmd        = $window.FindName("TxtCmd")
+$TxtCmdHint    = $window.FindName("TxtCmdHint")
+$BtnRun        = $window.FindName("BtnRun")
+$BtnInstallFF  = $window.FindName("BtnInstallFFmpeg")
+$BtnCopyPrompt = $window.FindName("BtnCopyPrompt")
 $TxtStatus     = $window.FindName("TxtStatus")
 $ChkTop        = $window.FindName("ChkTop")
 $PnlHelp       = $window.FindName("PnlHelp")
@@ -211,6 +227,7 @@ $script:BatchOutFiles = New-Object System.Collections.Generic.List[string]
 $script:SucceededSrcs = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
 $script:FailedCount   = 0
 $script:ReadyOutFiles = @()
+$script:LastPrompt    = ""
 $script:HadSuccess    = $false
 $script:ClipSeq       = 0
 
@@ -226,6 +243,10 @@ function Format-Size([long]$bytes) {
 }
 
 function Set-ClipboardSafe([string]$text, [string]$okMsg = "") {
+    $script:LastPrompt = $text
+    if ($BtnCopyPrompt) {
+        $BtnCopyPrompt.Visibility = if ([string]::IsNullOrEmpty($text)) { [System.Windows.Visibility]::Collapsed } else { [System.Windows.Visibility]::Visible }
+    }
     for ($attempt = 1; $attempt -le 2; $attempt++) {
         try {
             [Windows.Clipboard]::SetText($text)
@@ -233,7 +254,7 @@ function Set-ClipboardSafe([string]$text, [string]$okMsg = "") {
             return $true
         } catch {
             if ($attempt -eq 1) { Start-Sleep -Milliseconds 80 }
-            else { Out-Line "[剪贴板警告] 剪贴板暂时被其他程序占用，请手动打开输出目录查看内容。" }
+            else { Out-Line "[剪贴板警告] 剪贴板暂时被其他程序占用，可点「复制提示词」重试或查看输出目录。" }
         }
     }
     return $false
@@ -265,9 +286,35 @@ function Get-CodeFence([string]$content) {
     return ('`' * $len)
 }
 
+function Refresh-ProcessPath {
+    $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $userPath    = [Environment]::GetEnvironmentVariable("Path", "User")
+    $combined    = @($machinePath, $userPath) | Where-Object { $_ }
+    if ($combined.Count -gt 0) { $env:Path = $combined -join ";" }
+}
+
+function Set-RunButtonBusy([bool]$busy) {
+    if ($busy) {
+        $BtnRun.Content     = "急停 Esc"
+        $BtnRun.Background  = "#991B1B"
+        $BtnRun.BorderBrush = "#EF4444"
+    } else {
+        $BtnRun.Content     = "执行 ↵"
+        $BtnRun.Background  = "#2563EB"
+        $BtnRun.BorderBrush = "#3B82F6"
+    }
+}
+
 function Test-FFmpegReady {
-    if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { return $true }
-    Out-Line "[缺少依赖] 未检测到 ffmpeg。请先在终端安装：winget install Gyan.FFmpeg（安装后重启本工具）"
+    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+        Refresh-ProcessPath
+    }
+    if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+        $BtnInstallFF.Visibility = [System.Windows.Visibility]::Collapsed
+        return $true
+    }
+    $BtnInstallFF.Visibility = [System.Windows.Visibility]::Visible
+    Out-Line "[缺少依赖] 未检测到 ffmpeg。可点右上角「装 FFmpeg」一键安装（装完无需重启窗口）"
     $TxtStatus.Text = "· 缺少 ffmpeg"
     $TxtStatus.Foreground = "#F87171"
     return $false
@@ -285,14 +332,25 @@ function Refresh-Prompt {
     if ($script:State -eq "WAIT_SLICE") {
         $TxtPrompt.Text = "起止时间 >"
         $TxtPrompt.Foreground = "#FCD34D"
+        $TxtCmdHint.Text = "输入两个时间如 12 20（直接回车默认 0~15秒，输入 q 取消）"
     } elseif ($script:LockedScene) {
         $n = $SceneBtns[$script:LockedScene].Name
         $TxtPrompt.Text = "[锁$($script:LockedScene)·$n] >"
         $TxtPrompt.Foreground = $SceneBtns[$script:LockedScene].ActiveBd
+        $TxtCmdHint.Text = switch ($script:LockedScene) {
+            "1" { "直接回车 5fps 去静止 | 可输: 10 / 5 raw / 5 mic / 直接打吐槽文字" }
+            "2" { "输入起止时间如 12 20 或 00:01:05 00:01:20（留空回车按提示输入）" }
+            "3" { "拖入或 Ctrl+V 粘贴 >=2 张截图，直接回车拼图（可直接打对比重点）" }
+            "4" { "拖入代码文件或项目文件夹，直接回车打包为 .md（可直接打需求说明）" }
+            "5" { "拖入音视频文件，直接回车提取轻量单声道 MP3" }
+            default { "直接回车执行，或输入吐槽说明" }
+        }
     } else {
         $TxtPrompt.Text = "CMD >"
         $TxtPrompt.Foreground = "#60A5FA"
+        $TxtCmdHint.Text = "拖入文件后直接点右侧「执行」或敲回车自动处理 | 输入 ? 查看全部参数"
     }
+    $TxtCmdHint.Visibility = if ([string]::IsNullOrEmpty($TxtCmd.Text)) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
 }
 
 function Toggle-SceneLock([string]$sceneId) {
@@ -321,6 +379,7 @@ function Toggle-SceneLock([string]$sceneId) {
 
 function Update-QueueTitle {
     $TxtQueueTitle.Text = "待处理队列 ($($script:Queue.Count)) — 拖入文件或 Ctrl+V 粘贴截图（双击/Del移除单条，留空读素材目录）"
+    $TxtQueueEmpty.Visibility = if ($script:Queue.Count -eq 0) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
 }
 
 function Show-DragOutBar([string[]]$files) {
@@ -400,6 +459,7 @@ function Abort-CurrentJobs([bool]$silent = $false) {
     $script:OnAllDone = $null
     $script:HadSuccess = $false
     if (-not $silent) {
+        Set-RunButtonBusy $false
         $TxtStatus.Text = "· 已急停"
         $TxtStatus.Foreground = "#F87171"
         Out-Line "[急停] 已强行中止当前任务并清空剩余队列"
@@ -490,7 +550,13 @@ $timer.Add_Tick({
                 Out-Line "[失败] $($job.Label) (退出码 $code)"
                 if ($err) { Out-Line "  └─ FFmpeg: $err" }
             }
-        } else { return }
+        } else {
+            if ($script:CurrentJob -and $script:CurrentJob.StartTime) {
+                $sec = [int]((Get-Date) - $script:CurrentJob.StartTime).TotalSeconds
+                $TxtStatus.Text = "· 处理中 (${sec}s): $($script:CurrentJob.Label)"
+            }
+            return
+        }
     }
 
     if ($script:JobQueue.Count -gt 0) {
@@ -498,7 +564,8 @@ $timer.Add_Tick({
         $job.StartTime = Get-Date
         $script:CurrentJob = $job
         $script:IsBusy = $true
-        $TxtStatus.Text = "· 处理中: $($job.Label) (按 Esc 急停)"
+        Set-RunButtonBusy $true
+        $TxtStatus.Text = "· 处理中 (0s): $($job.Label)"
         $TxtStatus.Foreground = "#FBBF24"
         Out-Line "[执行] $($job.Label) ..."
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -513,7 +580,7 @@ $timer.Add_Tick({
             $script:ErrReadTask = $script:CurrentProc.StandardError.ReadToEndAsync()
         } catch {
             Out-Line "[启动失败] 无法调用 ffmpeg：$($_.Exception.Message)"
-            Out-Line "  └─ 请确认已安装 FFmpeg 并加入 PATH（推荐：winget install Gyan.FFmpeg）"
+            Out-Line "  └─ 可点右上角「装 FFmpeg」一键安装"
             $script:CurrentProc = $null
             $script:ErrReadTask = $null
             $script:JobQueue.Clear()
@@ -521,15 +588,18 @@ $timer.Add_Tick({
             $script:SucceededSrcs.Clear()
             $script:FailedCount = 0
             $script:IsBusy = $false
+            Set-RunButtonBusy $false
             $script:OnAllDone = $null
             $script:HadSuccess = $false
             $timer.Stop()
+            $BtnInstallFF.Visibility = [System.Windows.Visibility]::Visible
             $TxtStatus.Text = "· 缺少 ffmpeg"
             $TxtStatus.Foreground = "#F87171"
         }
     } else {
         $timer.Stop()
         $script:IsBusy = $false
+        Set-RunButtonBusy $false
         $TxtStatus.Text = "· 就绪"
         $TxtStatus.Foreground = "#6EE7B7"
         if ($script:HadSuccess) {
@@ -869,6 +939,39 @@ $DragOutArea.Add_MouseLeftButtonDown({
         [Windows.DragDrop]::DoDragDrop($DragOutArea, $dataObj, [Windows.DragDropEffects]::Copy) | Out-Null
     }
 })
+$BtnCopyPrompt.Add_Click({
+    if ($script:LastPrompt) {
+        Set-ClipboardSafe $script:LastPrompt "[剪贴板] 已重新复制最新提示词！" | Out-Null
+    } else {
+        Out-Line "[提示] 本次会话暂无可复制的提示词。"
+    }
+    $TxtCmd.Focus() | Out-Null
+})
+$BtnInstallFF.Add_Click({
+    Out-Line "[安装] 正在打开终端执行 winget install Gyan.FFmpeg，完成后直接在本窗口重试即可（无需重启）..."
+    Start-Process "powershell.exe" -ArgumentList "-NoExit -Command `"winget install --id Gyan.FFmpeg -e`""
+    $TxtCmd.Focus() | Out-Null
+})
+$BtnRun.Add_Click({
+    if ($script:IsBusy) {
+        Abort-CurrentJobs
+        $TxtCmd.Focus() | Out-Null
+        return
+    }
+    $line = $TxtCmd.Text
+    $TxtCmd.Clear()
+    if ($line.Trim() -ne "") {
+        $script:History.Add($line)
+        $script:HistIdx = $script:History.Count
+    }
+    Out-Line "$($TxtPrompt.Text) $line"
+    Invoke-CommandLine $line
+    $TxtCmd.Focus() | Out-Null
+})
+$TxtCmd.Add_TextChanged({
+    $TxtCmdHint.Visibility = if ([string]::IsNullOrEmpty($TxtCmd.Text)) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+})
+
 $window.FindName("BtnPreviewOut").Add_Click({
     if ($script:ReadyOutFiles.Count -gt 0 -and (Test-Path -LiteralPath $script:ReadyOutFiles[0])) { Start-Process $script:ReadyOutFiles[0] }
 })
@@ -907,13 +1010,26 @@ $window.FindName("BtnOpenIn").Add_Click({ Start-Process $InDir; $TxtCmd.Focus() 
 $window.FindName("BtnOpenOut").Add_Click({ Start-Process $OutDir; $TxtCmd.Focus() | Out-Null })
 $window.FindName("BtnClear").Add_Click({ $script:Queue.Clear(); $LstFiles.Items.Clear(); Update-QueueTitle; Out-Line "队列已清空"; $TxtCmd.Focus() | Out-Null })
 
+$window.Add_PreviewDragEnter({
+    param($s, $e)
+    if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) {
+        $BdrQueue.BorderBrush = "#60A5FA"
+        $BdrQueue.BorderThickness = "2"
+    }
+})
+$window.Add_PreviewDragLeave({
+    $BdrQueue.BorderBrush = "#343B4B"
+    $BdrQueue.BorderThickness = "1"
+})
 $window.Add_Drop({
     param($s, $e)
+    $BdrQueue.BorderBrush = "#343B4B"
+    $BdrQueue.BorderThickness = "1"
     if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) {
         $files = $e.Data.GetData([Windows.DataFormats]::FileDrop)
         $added = 0
         foreach ($f in $files) { if (Add-ToQueue $f) { $added++ } }
-        Out-Line "[入队] 新增 $added 项，直接按回车执行"
+        Out-Line "[入队] 新增 $added 项，点「执行」或按回车开始处理"
         $TxtCmd.Focus() | Out-Null
     }
 })
@@ -977,12 +1093,17 @@ $window.Add_Closed({
 })
 
 $window.Add_Loaded({
-    Out-Line "就绪。点上方「1~5」卡片可锁定场景；点右上角「说明 ?」展开详细参数。"
+    Out-Line "就绪。拖入文件后点「执行」或直接回车即可自动处理；点上方「1~5」卡片可锁定场景。"
     if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-        Out-Line "[提示] 未检测到 ffmpeg（功能 1/2/3/5 需要）。安装命令：winget install Gyan.FFmpeg"
+        Refresh-ProcessPath
+    }
+    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+        $BtnInstallFF.Visibility = [System.Windows.Visibility]::Visible
+        Out-Line "[提示] 未检测到 ffmpeg（功能 1/2/3/5 需要）。可点右上角「装 FFmpeg」一键安装。"
         $TxtStatus.Text = "· 缺少 ffmpeg"
         $TxtStatus.Foreground = "#FBBF24"
     }
+    Refresh-Prompt
     $TxtCmd.Focus() | Out-Null
 })
 

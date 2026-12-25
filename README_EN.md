@@ -6,6 +6,8 @@ A lightweight **local Windows media preprocessing toolbox** built with PowerShel
 
 Zero installation, 100% local execution, no cloud uploads.
 
+> **Quick Download**: Grab the ready-to-use `ai-media-prep-*.zip` from [Latest Releases](https://github.com/Hxc-6621/ai-media-prep/releases/latest), unzip, and double-click `AI验收工具箱.vbs`.
+
 ---
 
 ## Features
@@ -23,7 +25,7 @@ Zero installation, 100% local execution, no cloud uploads.
 ## Two Interfaces Included
 
 - **Desktop GUI (Recommended)**: Double-click `AI验收工具箱.vbs` (runs `app.ps1`)
-  - Dark terminal-styled WPF app with drag-and-drop, `Ctrl+V` clipboard screenshot paste, one-click latest screen recording grab, scene lock, drag-out result bar, and `Esc` abort.
+  - Dark terminal-styled WPF app with drag-and-drop highlight, `Ctrl+V` clipboard screenshot paste, one-click latest screen recording grab, scene lock, Run/Abort button with dynamic input hints, live elapsed timer, drag-out result bar with one-click prompt copy, and one-click FFmpeg install (auto-refreshes `PATH` without restart).
 - **CLI Menu**: Double-click `启动工具箱.cmd` (runs `core.ps1`)
   - Minimal console interface without WPF dependency. Supports the same FPS / `raw` / `mic` / `-- note` syntax.
 
